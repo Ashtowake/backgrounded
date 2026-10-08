@@ -14,6 +14,8 @@ class BackgroundedApp : Application(), Application.ActivityLifecycleCallbacks {
 
     @Inject lateinit var operations: dev.backgrounded.data.importer.OperationRecovery
 
+    @Inject lateinit var hiddenPreviews: dev.backgrounded.core.image.HiddenPreviewWarmer
+
     @Inject @dev.backgrounded.core.di.ApplicationScope
     lateinit var scope: kotlinx.coroutines.CoroutineScope
 

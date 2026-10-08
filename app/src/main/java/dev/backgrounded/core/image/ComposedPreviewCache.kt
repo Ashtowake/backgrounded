@@ -33,12 +33,14 @@ class ComposedPreviewCache
         private val renderer: BackgroundRenderer,
         private val memory: ImageMemoryBudget,
         private val thumbnails: ThumbnailCache,
+        private val hiddenPreviews: HiddenPreviewCache,
         @ApplicationScope private val scope: CoroutineScope,
     ) {
         private data class Key(
             val background: Background,
             val surface: WallpaperSurface,
             val target: DisplayTarget,
+            val aspect: Float,
             val width: Int,
             val height: Int,
         )
@@ -114,6 +116,7 @@ class ComposedPreviewCache
                     background,
                     surface,
                     target,
+                    aspect,
                     (width * scale).toInt().coerceAtLeast(1),
                     (height * scale).toInt().coerceAtLeast(1),
                 )
@@ -140,6 +143,16 @@ class ComposedPreviewCache
             trim()
         }
 
+        @Synchronized
+        fun prefetchHidden(
+            background: Background,
+            surface: WallpaperSurface,
+            target: DisplayTarget,
+            aspect: Float,
+        ) {
+            request(observe(background, surface, target, aspect) as Entry)
+        }
+
         @Suppress("TooGenericExceptionCaught", "SwallowedException")
         @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, kotlinx.coroutines.DelicateCoroutinesApi::class)
         private fun request(entry: Entry) {
@@ -159,6 +172,11 @@ class ComposedPreviewCache
                         worker.withPermit {
                             if (generation != epoch) return@withPermit
                             val key = entry.key
+                            preview =
+                                hiddenPreviews.read(
+                                    key.background, key.surface, key.target, key.aspect, key.width, key.height,
+                                )
+                            if (preview != null) return@withPermit
                             source = loader.decodeThumbnail(key.background, maxOf(512, key.width, key.height))
                                 ?: return@withPermit
                             val framing = key.background.framingFor(key.target, key.surface)

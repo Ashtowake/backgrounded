@@ -70,6 +70,9 @@ Shorter intervals increase battery consumption.
 Configuration imports are limited to 32 MiB and validated before replacement. Restore moved originals
 and decrypt private encrypted images before replacing their recovery metadata with an imported configuration.
 Encrypted image decoding accepts encoded files up to 64 MiB and does not create a plaintext album cache.
+Unlocking hidden images starts background generation of composed Home/Lock previews for the known displays.
+Previews use a bounded RAM cache and an encrypted session cache; they can be reused without decoding the original
+photo again. Session preview keys stay in memory and are discarded on lock or process restart.
 Restoration and encryption maintenance stream larger existing files without loading them into a display buffer.
 
 Without an enabled recovery or system-authentication route, encrypted hidden albums require PIN entry
@@ -77,6 +80,8 @@ after a process restart. The optional PIN remains an alternative to system authe
 
 # Planned Features
 
+- Rework hidden albums into a vault that remains unlocked indefinitely until explicitly locked.
+  Switching between public and hidden albums will not lock the vault or change its encryption state.
 - depth wallpapers
 - animation (gif/video) support
 - wallpaper engine scene support

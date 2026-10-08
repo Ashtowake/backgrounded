@@ -182,6 +182,38 @@ class BitmapLoader
             size: Int,
         ): Bitmap? = decode(background, size, size, wallpaperPriority = false)
 
+        /** Decode an already-composed session thumbnail through the same priority gate as other images. */
+        @Suppress("TooGenericExceptionCaught", "SwallowedException") // Cache failures fall back to the original image.
+        suspend fun decodePreparedPreview(
+            bytes: ByteArray,
+            width: Int,
+            height: Int,
+        ): Bitmap? =
+            withContext(Dispatchers.IO) {
+                decodeGate.run(false) {
+                    var bitmap: Bitmap? = null
+                    try {
+                        memory.reserve(width.toLong() * height * 8).use {
+                            currentCoroutineContext().ensureActive()
+                            bitmap =
+                                ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) {
+                                        decoder, _, _ ->
+                                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                                    decoder.setTargetSize(width, height)
+                                }
+                            currentCoroutineContext().ensureActive()
+                            memory.track(requireNotNull(bitmap))
+                        }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        bitmap?.recycle()
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        bitmap?.recycle()
+                        null
+                    }
+                }
+            }
+
         /** Provider thumbnails can be cropped, so they are used only for raw gallery cells, never composed layers. */
         suspend fun decodeGalleryThumbnail(
             background: Background,

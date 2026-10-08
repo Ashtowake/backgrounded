@@ -1,5 +1,9 @@
 # Unreleased
 
+- Prepare hidden-album previews after unlock and retain encrypted session thumbnails for widget and picker reuse.
+- Decode each source once when warming its Home/Lock compositions for the known displays.
+- Document the planned explicitly unlocked/locked vault model.
+
 - Keep visible picker previews cached, cancel offscreen loads, and retain recently scrolled cells in cache order.
 - Use finer thumbnail resolution steps so inner-screen grids retain more previews within the same memory budget.
 
