@@ -218,11 +218,11 @@ class AlbumRepository
         suspend fun setSlideOptions(
             id: Long,
             mode: dev.backgrounded.domain.model.SlideMode,
-            secondsPerScreen: Float,
+            durationSeconds: Float,
         ) = update(id) {
             it.copy(
                 slideMode = mode.name,
-                slideSecondsPerScreen = secondsPerScreen.coerceIn(1f, 3600f),
+                slideSecondsPerScreen = durationSeconds.coerceIn(1f, 3600f),
             )
         }
 

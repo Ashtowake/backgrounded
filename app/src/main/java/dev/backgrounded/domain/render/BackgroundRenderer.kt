@@ -103,7 +103,7 @@ class BackgroundRenderer
                         ).destination
                     SlideMotion.plan(
                         preview.mode,
-                        preview.secondsPerScreen,
+                        preview.durationSeconds,
                         framing,
                         SlideMotion.Geometry(placement.width(), placement.height(), viewport.width, viewport.height),
                         allowScroll && scroll.slackPixels > 0,

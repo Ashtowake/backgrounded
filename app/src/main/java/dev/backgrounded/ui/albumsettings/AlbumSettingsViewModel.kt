@@ -116,10 +116,10 @@ class AlbumSettingsViewModel
 
         fun setSlideOptions(
             mode: SlideMode,
-            secondsPerScreen: Float,
+            durationSeconds: Float,
         ) {
             viewModelScope.launch {
-                albumRepository.setSlideOptions(albumId, mode, secondsPerScreen)
+                albumRepository.setSlideOptions(albumId, mode, durationSeconds)
             }
         }
 

@@ -13,7 +13,7 @@ License: GPL-3.0-or-later.
 - Image positioning, cropping, rotation, mirroring, independent stretch, and optional color or blur backgrounds.
 - Home-screen scrolling and gyroscope parallax.
 - Ordered or shuffled rotation, timed intervals, fixed times, and unlock triggers.
-- Per-album crossfade duration and continuous slide or zoom animation with per-image speed overrides.
+- Per-album crossfade duration and slide or zoom animation with per-image enable, direction, and duration controls.
 - In-app photo picker with drag selection, pinch-resizable previews, and up to 100 images per selection.
 - Set pair home/lock images from existing album images, including hidden images, or add a new photo.
 - Explicit choice to move a new hidden-album photo's original or leave it visible; system picker remains available.
@@ -49,10 +49,11 @@ Automatic rotation runs while the wallpaper is visible. When it becomes visible 
 one overdue change is applied; missed intervals are not replayed. Wallpaper previews do not drive rotation.
 Static wallpapers do not schedule continuous frames or wakeup alarms.
 
-For interval albums, slide speed is expressed in seconds per screen of travel. Wide images take longer
-at the same speed. The editor's Slide controls set a shared range and reserve part of it for animation,
-compressing launcher scroll positions so the last home page still has slide travel.
-The interval remains the maximum display duration. Enable **Next image at end of slide** to advance
+Slide duration is the time to traverse the complete configured range, regardless of image width or zoom mode.
+The editor's **Slide** toggle enables or disables animation for that image composition, overriding the album default.
+An explicit per-image slide can run without an interval schedule. The editor's Slide controls reserve part of the range
+for animation, compressing launcher scroll positions so the last home page still has slide travel.
+For interval albums, the interval remains the maximum display duration. Enable **Next image at end of slide** to advance
 sooner; otherwise, the image crossfades back to its start and repeats without reversing direction.
 Slide uses the configured image size; an image that exactly fills the viewport has no pan travel
 until resized. Zoom remains a separate animation choice.

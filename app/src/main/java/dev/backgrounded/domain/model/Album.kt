@@ -22,6 +22,7 @@ data class Album(
     val intervalSeconds: Int? = null,
     val slideMode: SlideMode = SlideMode.OFF,
     val slideSpeedPxPerSecond: Float = 10f,
+    // Legacy storage name; the value is the default duration of one complete slide, in seconds.
     val slideSecondsPerScreen: Float = 108f,
     val slideAdvanceOnEnd: Boolean = false,
     val crossfadeEnabled: Boolean = true,

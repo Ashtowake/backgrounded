@@ -646,15 +646,15 @@ class BackgroundedWallpaperService : WallpaperService() {
                                 target, surface, width, height,
                             )
                         val slideMode =
-                            if (album?.scheduleType == ScheduleType.INTERVAL) {
-                                framing.slideModeOverride?.let(SlideMode::from) ?: album.slideMode
-                            } else {
-                                SlideMode.OFF
-                            }
+                            SlideMotion.modeFor(
+                                framing, album?.slideMode ?: SlideMode.OFF,
+                                album?.scheduleType == ScheduleType.INTERVAL,
+                            )
                         val motionConfig =
                             MotionConfig(
                                 slideMode, framing.slideSecondsPerScreen ?: album?.slideSecondsPerScreen ?: 108f,
-                                album?.slideAdvanceOnEnd == true, wallpaper.pairId, wallpaper.changedAt,
+                                album?.scheduleType == ScheduleType.INTERVAL && album.slideAdvanceOnEnd,
+                                wallpaper.pairId, wallpaper.changedAt,
                                 album?.crossfadeDurationMs ?: 800,
                             )
                         val duration = album?.crossfadeDurationMs ?: 800
@@ -889,7 +889,8 @@ class BackgroundedWallpaperService : WallpaperService() {
         }
 
         private fun slideFrameIntervalNanos(): Long {
-            val pixelsPerSecond = surfaceWidth / (layer?.slide?.config?.secondsPerScreen ?: 108f)
+            val plan = layer?.slide?.plan ?: return 1_000_000_000L
+            val pixelsPerSecond = plan.travelPixels * 1000f / plan.durationMillis
             return (500_000_000.0 / pixelsPerSecond.coerceAtLeast(0.1f)).toLong()
                 .coerceIn(1_000_000_000L / settingsCache.animationFps, 1_000_000_000L)
         }

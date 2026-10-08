@@ -12,6 +12,7 @@ object SlideMotion {
     data class Plan(
         val mode: SlideMode,
         val durationMillis: Long,
+        val travelPixels: Float,
         val rangeStart: Float,
         val rangeSpan: Float,
         val motionShare: Float,
@@ -24,11 +25,17 @@ object SlideMotion {
 
     data class Frame(val position: Position, val resetFrom: Position?, val resetAlpha: Float, val ended: Boolean)
 
-    data class Preview(val mode: SlideMode, val secondsPerScreen: Float, val progress: Float)
+    data class Preview(val mode: SlideMode, val durationSeconds: Float, val progress: Float)
+
+    fun modeFor(
+        framing: Framing,
+        albumMode: SlideMode,
+        intervalAlbum: Boolean,
+    ): SlideMode = framing.slideModeOverride?.let(SlideMode::from) ?: if (intervalAlbum) albumMode else SlideMode.OFF
 
     fun plan(
         mode: SlideMode,
-        secondsPerScreen: Float,
+        durationSeconds: Float,
         framing: Framing,
         geometry: Geometry,
         scrolling: Boolean,
@@ -47,10 +54,18 @@ object SlideMotion {
                 SlideMode.ZOOM_IN -> ZOOM_RANGE / 2f * span
             }
         if (length < MIN_TRAVEL) return null
+        val travelPixels =
+            when (mode) {
+                SlideMode.OFF -> 0f
+                SlideMode.LEFT_TO_RIGHT, SlideMode.RIGHT_TO_LEFT -> x * geometry.width * span * share
+                SlideMode.DIAGONAL_UP_RIGHT -> hypot(x * geometry.width * share, y * geometry.height) * span
+                SlideMode.ZOOM_IN -> hypot(geometry.imageWidth, geometry.imageHeight) * ZOOM_RANGE / 2f * span
+            }
         val reverse = (mode != SlideMode.RIGHT_TO_LEFT) == (geometry.imageWidth > geometry.width)
         return Plan(
             mode,
-            (length * secondsPerScreen.coerceIn(1f, 3600f) * 1000).toLong().coerceAtLeast(100),
+            (durationSeconds.coerceIn(1f, 3600f) * 1000).toLong(),
+            travelPixels,
             start,
             span,
             share,

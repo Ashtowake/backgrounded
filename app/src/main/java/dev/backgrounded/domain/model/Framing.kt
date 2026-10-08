@@ -37,6 +37,7 @@ data class Framing(
     val mirrorX: Boolean = false,
     val mirrorY: Boolean = false,
     val slideModeOverride: String? = null,
+    // Legacy storage name; the value is the duration of one complete slide, in seconds.
     val slideSecondsPerScreen: Float? = null,
     val slideStartFraction: Float = 0f,
     val slideEndFraction: Float = 1f,

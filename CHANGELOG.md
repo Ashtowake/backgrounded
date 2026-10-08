@@ -1,5 +1,9 @@
 # Unreleased
 
+- Add a per-image Slide toggle that overrides album defaults, including outside interval schedules.
+- Make slide duration cover the entire configured range rather than multiplying it by image travel distance.
+- Match slide frame pacing to its actual movement distance and duration.
+
 - Retain more recent picker previews without evicting queued loads or creating duplicate decodes.
 - Use provider thumbnails for gallery cells and retry visible cells when the bounded preview queue has capacity.
 
@@ -9,7 +13,7 @@
 - Add pinch resizing, half-size selection indicators, rounded thumbnails, and filename overlays to image pickers.
 
 - Reserve slide travel within the scroll range on every home page, including the last page.
-- Use resolution-independent album slide speeds with per-composition speed and direction overrides.
+- Use resolution-independent slide durations with per-composition duration and direction overrides.
 - Treat the interval as the maximum display duration; optionally advance at the slide endpoint or crossfade to its start.
 - Add editor controls for shared slide/scroll ranges, reserved travel, and endpoint previews.
 - Preserve the physical rotation direction of editor gestures when mirroring images.

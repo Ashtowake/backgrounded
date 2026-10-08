@@ -13,7 +13,7 @@ import dev.backgrounded.domain.render.SlideMotion
 internal object WallpaperMotion {
     data class MotionConfig(
         val mode: SlideMode,
-        val secondsPerScreen: Float,
+        val durationSeconds: Float,
         val advanceOnEnd: Boolean,
         val pairId: Long?,
         val changedAt: Long,
@@ -59,7 +59,7 @@ internal object WallpaperMotion {
         val plan =
             SlideMotion.plan(
                 config.mode,
-                config.secondsPerScreen,
+                config.durationSeconds,
                 framing,
                 SlideMotion.Geometry(destination.width(), destination.height(), width, height),
                 scrolls && ScrollGeometry.scrollFor(framing, width).slackPixels > 0,

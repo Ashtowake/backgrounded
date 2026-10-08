@@ -81,7 +81,7 @@ fun AlbumSettingsScreen(
     var crossfadeDuration by remember(current.id, current.crossfadeDurationMs) {
         mutableStateOf(current.crossfadeDurationMs.toFloat())
     }
-    var slideSpeed by remember(current.id) { mutableStateOf(current.slideSecondsPerScreen) }
+    var slideDuration by remember(current.id) { mutableStateOf(current.slideSecondsPerScreen) }
     var showIntervalPicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -89,7 +89,7 @@ fun AlbumSettingsScreen(
     LaunchedEffect(current.scheduleType, current.intervalSeconds, current.slideSecondsPerScreen) {
         scheduleType = current.scheduleType
         (current.intervalSeconds ?: current.intervalMinutes?.times(60))?.let { intervalSeconds = it }
-        slideSpeed = current.slideSecondsPerScreen
+        slideDuration = current.slideSecondsPerScreen
     }
 
     Scaffold(
@@ -198,22 +198,22 @@ fun AlbumSettingsScreen(
                         FilterChip(
                             selected = current.slideMode == mode,
                             onClick = {
-                                viewModel.setSlideOptions(mode, slideSpeed)
+                                viewModel.setSlideOptions(mode, slideDuration)
                             },
                             label = { Text(slideLabel(mode)) },
                         )
                     }
                 }
-                Text("Default speed: %.1f seconds per screen".format(slideSpeed))
+                Text("Default slide duration: %.1f seconds".format(slideDuration))
                 Slider(
                     value =
-                        ((slideSpeed - MIN_SLIDE_SPEED) / SLIDE_SPEED_RANGE).coerceIn(0f, 1f)
+                        ((slideDuration - MIN_SLIDE_DURATION) / SLIDE_DURATION_RANGE).coerceIn(0f, 1f)
                             .pow(1f / 3f),
-                    onValueChange = { slideSpeed = MIN_SLIDE_SPEED + SLIDE_SPEED_RANGE * it * it * it },
-                    onValueChangeFinished = { viewModel.setSlideOptions(current.slideMode, slideSpeed) },
+                    onValueChange = { slideDuration = MIN_SLIDE_DURATION + SLIDE_DURATION_RANGE * it * it * it },
+                    onValueChangeFinished = { viewModel.setSlideOptions(current.slideMode, slideDuration) },
                     valueRange = 0f..1f,
                 )
-                Text("Individual images can override this speed and travel range in the editor.")
+                Text("Enable or disable slide and override its duration and range for individual images in the editor.")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(checked = current.slideAdvanceOnEnd, onCheckedChange = viewModel::setSlideAdvanceOnEnd)
                     Text("Next image at end of slide", modifier = Modifier.padding(start = 8.dp))
@@ -492,8 +492,8 @@ private fun scheduleTypeLabel(type: ScheduleType): Int =
     }
 
 private const val DEFAULT_INTERVAL_SECONDS = 3600
-private const val MIN_SLIDE_SPEED = 1f
-private const val SLIDE_SPEED_RANGE = 3599f
+private const val MIN_SLIDE_DURATION = 1f
+private const val SLIDE_DURATION_RANGE = 3599f
 
 private fun slideLabel(mode: SlideMode): String =
     when (mode) {

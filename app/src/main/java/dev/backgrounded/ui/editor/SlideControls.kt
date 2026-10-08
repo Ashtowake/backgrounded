@@ -9,15 +9,21 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.backgrounded.domain.model.Framing
+import dev.backgrounded.domain.model.ScheduleType
 import dev.backgrounded.domain.model.ScrollMode
 import dev.backgrounded.domain.model.SlideMode
 import dev.backgrounded.domain.model.WallpaperSurface
+import dev.backgrounded.domain.render.SlideMotion
 import kotlin.math.pow
 
 @Composable
@@ -28,13 +34,32 @@ internal fun SlideControls(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val seconds = framing.slideSecondsPerScreen ?: state.album?.slideSecondsPerScreen ?: 108f
+    val albumMode = state.album?.slideMode ?: SlideMode.OFF
+    val intervalAlbum = state.album?.scheduleType == ScheduleType.INTERVAL
+    val mode = SlideMotion.modeFor(framing, albumMode, intervalAlbum)
+    var lastEnabledMode by remember(state.pair?.id, state.expandedKey) {
+        mutableStateOf(mode.takeUnless { it == SlideMode.OFF } ?: SlideMode.LEFT_TO_RIGHT)
+    }
+    SideEffect { if (mode != SlideMode.OFF) lastEnabledMode = mode }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Switch(
+            checked = mode != SlideMode.OFF,
+            onCheckedChange = { enabled ->
+                val selected = if (enabled) lastEnabledMode else SlideMode.OFF
+                viewModel.setSlideFraming(framing.copy(slideModeOverride = selected.name), 0f)
+            },
+        )
+        Text("Slide")
+    }
+    if (mode == SlideMode.OFF) return
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         FilterChip(
             selected = framing.slideModeOverride == null,
+            enabled = intervalAlbum && albumMode != SlideMode.OFF,
             onClick = { viewModel.setSlideFraming(framing.copy(slideModeOverride = null), 0f) },
             label = { Text("Album default") },
         )
-        SlideMode.entries.forEach { mode ->
+        SlideMode.entries.filter { it != SlideMode.OFF }.forEach { mode ->
             FilterChip(
                 selected = framing.slideModeOverride == mode.name,
                 onClick = { viewModel.setSlideFraming(framing.copy(slideModeOverride = mode.name), 0f) },
@@ -49,9 +74,9 @@ internal fun SlideControls(
                 viewModel.setSlideFraming(framing.copy(slideSecondsPerScreen = if (enabled) seconds else null), 0f)
             },
         )
-        Text("Override album speed")
+        Text("Override album duration")
     }
-    Text("%.1f seconds per screen".format(seconds))
+    Text("Slide duration: %.1f seconds".format(seconds))
     Slider(
         value = ((seconds - 1f) / 3599f).coerceIn(0f, 1f).pow(1f / 3f),
         enabled = framing.slideSecondsPerScreen != null,

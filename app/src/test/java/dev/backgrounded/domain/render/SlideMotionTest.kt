@@ -34,12 +34,13 @@ class SlideMotionTest {
         assertEquals(1f, SlideMotion.position(plan, 1f, 1f).fractionX!!, 0f)
     }
 
-    @Test fun `normalized speed does not depend on screen pixel resolution`() {
+    @Test fun `duration does not depend on screen pixel resolution`() {
         assertEquals(plan().durationMillis, plan(scale = 2).durationMillis)
-        assertEquals(2500L, plan().durationMillis)
+        assertEquals(10000L, plan().durationMillis)
+        assertEquals(plan().travelPixels * 2, plan(scale = 2).travelPixels, 0.001f)
     }
 
-    @Test fun `wide images take longer at the same normalized speed`() {
+    @Test fun `wide images complete in the same duration with faster pixel movement`() {
         val wide =
             SlideMotion.plan(
                 SlideMode.RIGHT_TO_LEFT,
@@ -48,7 +49,46 @@ class SlideMotionTest {
                 SlideMotion.Geometry(3000f, 2000f, 1000, 2000),
                 true,
             )!!
-        assertEquals(plan().durationMillis * 2, wide.durationMillis)
+        assertEquals(plan().durationMillis, wide.durationMillis)
+        assertEquals(plan().travelPixels * 2, wide.travelPixels, 0.001f)
+    }
+
+    @Test fun `sixty seconds spans the complete slide regardless of range mode or scrolling`() {
+        val framing = Framing.DEFAULT.copy(slideStartFraction = 0.4f, slideEndFraction = 0.6f)
+        for (mode in SlideMode.entries.filter { it != SlideMode.OFF }) {
+            for (scrolling in listOf(false, true)) {
+                for (geometry in listOf(
+                    SlideMotion.Geometry(1100f, 2000f, 1000, 2000),
+                    SlideMotion.Geometry(8000f, 3000f, 1000, 2000),
+                )) {
+                    val plan = SlideMotion.plan(mode, 60f, framing, geometry, scrolling)!!
+                    assertEquals(60000L, plan.durationMillis)
+                    assertFalse(SlideMotion.frame(plan, 59999, 1f, 800, true).ended)
+                    val halfway = SlideMotion.frame(plan, 30000, 1f, 800, false)
+                    assertEquals(SlideMotion.position(plan, 0.5f, 1f), halfway.position)
+                    assertNull(halfway.resetFrom)
+                    assertTrue(SlideMotion.frame(plan, 60000, 1f, 800, true).ended)
+                }
+            }
+        }
+    }
+
+    @Test fun `per image off overrides an enabled album default`() {
+        assertEquals(
+            SlideMode.OFF,
+            SlideMotion.modeFor(Framing.DEFAULT.copy(slideModeOverride = "OFF"), SlideMode.LEFT_TO_RIGHT, true),
+        )
+    }
+
+    @Test fun `per image on works without an album slide or interval schedule`() {
+        val framing = Framing.DEFAULT.copy(slideModeOverride = "RIGHT_TO_LEFT")
+        assertEquals(SlideMode.RIGHT_TO_LEFT, SlideMotion.modeFor(framing, SlideMode.OFF, true))
+        assertEquals(SlideMode.RIGHT_TO_LEFT, SlideMotion.modeFor(framing, SlideMode.OFF, false))
+    }
+
+    @Test fun `unchanged images retain the interval album default`() {
+        assertEquals(SlideMode.LEFT_TO_RIGHT, SlideMotion.modeFor(Framing.DEFAULT, SlideMode.LEFT_TO_RIGHT, true))
+        assertEquals(SlideMode.OFF, SlideMotion.modeFor(Framing.DEFAULT, SlideMode.LEFT_TO_RIGHT, false))
     }
 
     @Test fun `no launcher scrolling gives slide the entire configured range`() {

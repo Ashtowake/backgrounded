@@ -17,6 +17,7 @@ import dev.backgrounded.domain.model.DisplayTarget
 import dev.backgrounded.domain.model.FitMode
 import dev.backgrounded.domain.model.Framing
 import dev.backgrounded.domain.model.FramingKey
+import dev.backgrounded.domain.model.ScheduleType
 import dev.backgrounded.domain.model.ScrollMode
 import dev.backgrounded.domain.model.SlideMode
 import dev.backgrounded.domain.model.WallpaperSurface
@@ -26,6 +27,7 @@ import dev.backgrounded.domain.render.FillAligner
 import dev.backgrounded.domain.render.FitGeometry
 import dev.backgrounded.domain.render.GestureTransform
 import dev.backgrounded.domain.render.ScrollGeometry
+import dev.backgrounded.domain.render.SlideMotion
 import dev.backgrounded.ui.nav.EditorRoute
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -459,9 +461,12 @@ class EditorViewModel
                                 allowScroll = key.surface == WallpaperSurface.HOME,
                                 slidePreview =
                                     state.slidePreviewProgress?.let { progress ->
-                                        dev.backgrounded.domain.render.SlideMotion.Preview(
-                                            framing.slideModeOverride?.let(SlideMode::from)
-                                                ?: state.album?.slideMode ?: SlideMode.OFF,
+                                        SlideMotion.Preview(
+                                            SlideMotion.modeFor(
+                                                framing,
+                                                state.album?.slideMode ?: SlideMode.OFF,
+                                                state.album?.scheduleType == ScheduleType.INTERVAL,
+                                            ),
                                             framing.slideSecondsPerScreen ?: state.album?.slideSecondsPerScreen ?: 108f,
                                             progress,
                                         )
