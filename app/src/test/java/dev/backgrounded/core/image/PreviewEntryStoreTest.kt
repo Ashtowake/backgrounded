@@ -5,7 +5,45 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 
 class PreviewEntryStoreTest {
-    private class Entry(var bytes: Long = 0, var loading: Boolean = false)
+    private class Entry(var bytes: Long = 0, var loading: Boolean = false, var visible: Boolean = false)
+
+    @Test fun `visible decoded previews keep their identity during cache pressure`() {
+        val store = PreviewEntryStore<Int, Entry>(3, { it.bytes }, { it.loading || it.visible })
+        val visible = store.getOrPut(0) { Entry(2, visible = true) }
+        for (key in 1..20) {
+            store.getOrPut(key) { Entry(1) }
+            store.trim()
+        }
+        assertSame(visible, store.getOrPut(0) { error("Visible cell would trigger a duplicate load") })
+        visible.visible = false
+        store.getOrPut(21) { Entry(3) }
+        store.trim()
+        var reloads = 0
+        store.getOrPut(0) { Entry().also { reloads++ } }
+        assertEquals(1, reloads)
+    }
+
+    @Test fun `leaving the viewport marks a recently viewed entry as most recently used`() {
+        val store = PreviewEntryStore<Int, Entry>(2, { it.bytes }, { it.loading || it.visible })
+        val first = store.getOrPut(0) { Entry(1, visible = true) }
+        store.getOrPut(1) { Entry(1) }
+        first.visible = false
+        store.touch(0)
+        store.getOrPut(2) { Entry(1) }
+        store.trim()
+        assertSame(first, store.getOrPut(0) { error("Recently scrolled cell was evicted first") })
+    }
+
+    @Test fun `fold sized thumbnails retain multiple screens within the existing byte budget`() {
+        val side = dev.backgrounded.ui.photopicker.ThumbnailGridSizing.composedHeight(300)
+        val store = PreviewEntryStore<Int, Entry>(32L * 1024 * 1024, { it.bytes }, { it.loading })
+        val first = store.getOrPut(0) { Entry(side.toLong() * side * 4) }
+        for (key in 1..69) {
+            store.getOrPut(key) { Entry(side.toLong() * side * 4) }
+            store.trim()
+        }
+        assertSame(first, store.getOrPut(0) { error("Unnecessarily oversized previews exhausted the cache") })
+    }
 
     @Test fun `scrolling through more than 128 small previews retains recently decoded entries`() {
         val store = PreviewEntryStore<Int, Entry>(1024, { it.bytes }, { it.loading })

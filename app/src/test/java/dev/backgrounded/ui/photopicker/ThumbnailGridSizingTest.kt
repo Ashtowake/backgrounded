@@ -23,6 +23,15 @@ class ThumbnailGridSizingTest {
         assertEquals(1, ThumbnailGridSizing.columns(80f, 500f))
         assertEquals(80f, ThumbnailGridSizing.clampSize(80f, Float.NaN), 0f)
         assertEquals(1024, ThumbnailGridSizing.decodeSize(2500))
-        assertEquals(384, ThumbnailGridSizing.decodeSize(300))
+        assertEquals(320, ThumbnailGridSizing.decodeSize(300))
+    }
+
+    @Test fun `inner screen cells do not jump to double sized decoded previews`() {
+        for (pixels in listOf(257, 280, 300, 320, 321, 350, 384, 385, 430, 512, 513, 600)) {
+            val raw = ThumbnailGridSizing.decodeSize(pixels)
+            val composed = ThumbnailGridSizing.composedHeight(pixels)
+            assertTrue(raw >= pixels && raw <= pixels * 1.35f)
+            assertTrue(composed >= pixels && composed <= pixels * 1.35f)
+        }
     }
 }

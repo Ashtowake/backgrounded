@@ -9,7 +9,11 @@ import dev.backgrounded.domain.render.BackgroundRenderer
 import dev.backgrounded.domain.render.BitmapLoader
 import dev.backgrounded.domain.render.ScrollGeometry
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,21 +47,28 @@ class ComposedPreviewCache
         private class Entry(
             val key: Key,
             val onSubscribe: (Entry) -> Unit,
+            val onUnsubscribe: (Entry) -> Unit,
             val state: MutableStateFlow<Bitmap?> = MutableStateFlow(null),
         ) :
             StateFlow<Bitmap?> by state {
             var loading = false
+            var job: Job? = null
             var failedAt = 0L
 
-            override suspend fun collect(collector: FlowCollector<Bitmap?>): Nothing =
-                state.onSubscription { onSubscribe(this@Entry) }.collect(collector)
+            override suspend fun collect(collector: FlowCollector<Bitmap?>): Nothing {
+                try {
+                    state.onSubscription { onSubscribe(this@Entry) }.collect(collector)
+                } finally {
+                    onUnsubscribe(this)
+                }
+            }
         }
 
         private val entries =
             PreviewEntryStore<Key, Entry>(
                 memory.previewCacheBytes,
                 { it.state.value?.allocationByteCount?.toLong() ?: 0 },
-                { it.loading },
+                { it.loading || it.state.subscriptionCount.value > 0 },
             )
         private val live = mutableListOf<WeakReference<Entry>>()
         private val worker = Semaphore(1)
@@ -76,7 +87,9 @@ class ComposedPreviewCache
                         epoch++
                         entries.clear()
                         live.removeAll { it.get() == null }
-                        live.mapNotNull { it.get() }.filter { it.state.value == null }.forEach {
+                        live.mapNotNull { it.get() }.filter {
+                            it.state.value == null && it.state.subscriptionCount.value > 0
+                        }.forEach {
                             it.failedAt = 0
                             request(it)
                         }
@@ -104,19 +117,31 @@ class ComposedPreviewCache
                     (width * scale).toInt().coerceAtLeast(1),
                     (height * scale).toInt().coerceAtLeast(1),
                 )
-            val entry = entries.getOrPut(key) { Entry(key, ::subscribed).also { live.add(WeakReference(it)) } }
+            val entry =
+                entries.getOrPut(key) {
+                    Entry(key, ::subscribed, ::unsubscribed).also { live.add(WeakReference(it)) }
+                }
             live.removeAll { it.get() == null }
-            request(entry)
             trim()
             return entry
         }
 
         @Synchronized
         private fun subscribed(entry: Entry) {
+            entries.touch(entry.key)
             request(entry)
         }
 
+        @Synchronized
+        private fun unsubscribed(entry: Entry) {
+            if (entry.state.subscriptionCount.value > 0) return
+            entries.touch(entry.key)
+            entry.job?.cancel()
+            trim()
+        }
+
         @Suppress("TooGenericExceptionCaught", "SwallowedException")
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, kotlinx.coroutines.DelicateCoroutinesApi::class)
         private fun request(entry: Entry) {
             if (entry.loading || entry.state.value != null) return
             if (entry.failedAt != 0L && android.os.SystemClock.elapsedRealtime() - entry.failedAt < 60000) return
@@ -124,52 +149,63 @@ class ComposedPreviewCache
             pending++
             entry.loading = true
             val generation = epoch
-            scope.launch(Dispatchers.Default) {
-                var source: Bitmap? = null
-                var preview: Bitmap? = null
-                try {
-                    worker.withPermit {
-                        if (generation != epoch) return@withPermit
-                        val key = entry.key
-                        source = loader.decodeThumbnail(key.background, maxOf(512, key.width, key.height))
-                            ?: return@withPermit
-                        val framing = key.background.framingFor(key.target, key.surface)
-                        preview =
-                            renderer.renderWindow(
-                                framing, requireNotNull(source),
-                                BackgroundRenderer.Viewport(
-                                    key.width,
-                                    key.height,
-                                ),
-                                ScrollGeometry.scrollFor(
-                                    framing,
-                                    key.width,
-                                ),
-                                0.5f, key.background.dimForLock && key.surface == WallpaperSurface.LOCK,
-                                key.surface == WallpaperSurface.HOME,
-                            )
-                    }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (failure: OutOfMemoryError) {
-                    preview = null
-                } catch (failure: Exception) {
-                    preview = null
-                } finally {
-                    source?.recycle()
-                    synchronized(this@ComposedPreviewCache) {
-                        pending--
-                        entry.loading = false
-                        if (generation == epoch) {
-                            entry.state.value = preview
-                            if (preview == null) entry.failedAt = android.os.SystemClock.elapsedRealtime()
+            // Atomic start guarantees queue accounting is released even if cancelled before dispatch.
+            entry.job =
+                scope.launch(Dispatchers.Default, start = CoroutineStart.ATOMIC) {
+                    var source: Bitmap? = null
+                    var preview: Bitmap? = null
+                    var completed = false
+                    try {
+                        worker.withPermit {
+                            if (generation != epoch) return@withPermit
+                            val key = entry.key
+                            source = loader.decodeThumbnail(key.background, maxOf(512, key.width, key.height))
+                                ?: return@withPermit
+                            val framing = key.background.framingFor(key.target, key.surface)
+                            preview =
+                                renderer.renderWindow(
+                                    framing, requireNotNull(source),
+                                    BackgroundRenderer.Viewport(
+                                        key.width,
+                                        key.height,
+                                    ),
+                                    ScrollGeometry.scrollFor(
+                                        framing,
+                                        key.width,
+                                    ),
+                                    0.5f, key.background.dimForLock && key.surface == WallpaperSurface.LOCK,
+                                    key.surface == WallpaperSurface.HOME,
+                                )
                         }
-                        if (generation != epoch && entry.state.subscriptionCount.value > 0) request(entry)
-                        trim()
-                        live.mapNotNull { it.get() }.filter { it.state.subscriptionCount.value > 0 }.forEach(::request)
+                        currentCoroutineContext().ensureActive()
+                        completed = true
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (failure: OutOfMemoryError) {
+                        preview = null
+                        completed = true
+                    } catch (failure: Exception) {
+                        preview = null
+                        completed = true
+                    } finally {
+                        source?.recycle()
+                        synchronized(this@ComposedPreviewCache) {
+                            pending--
+                            entry.loading = false
+                            entry.job = null
+                            if (generation == epoch && completed) {
+                                entry.state.value = preview
+                                if (preview == null) entry.failedAt = android.os.SystemClock.elapsedRealtime()
+                                entries.touch(entry.key)
+                            } else {
+                                preview?.recycle()
+                            }
+                            trim()
+                            live.mapNotNull { it.get() }
+                                .filter { it.state.subscriptionCount.value > 0 }.forEach(::request)
+                        }
                     }
                 }
-            }
         }
 
         private fun trim() {

@@ -32,7 +32,9 @@ internal object ThumbnailGridSizing {
         return ((width + SPACING_DP) / (size + SPACING_DP)).toInt().coerceIn(minimumColumns(width), maximum)
     }
 
-    fun decodeSize(pixels: Int): Int = listOf(192, 384, 768, 1024).firstOrNull { it >= pixels } ?: 1024
+    fun decodeSize(pixels: Int): Int =
+        listOf(192, 256, 320, 384, 512, 640, 768, 1024).firstOrNull { it >= pixels } ?: 1024
 
-    fun composedHeight(pixels: Int): Int = listOf(256, 512, 1024, 2048).firstOrNull { it >= pixels } ?: 2048
+    fun composedHeight(pixels: Int): Int =
+        listOf(256, 320, 384, 512, 640, 768, 1024, 1536, 2048).firstOrNull { it >= pixels } ?: 2048
 }

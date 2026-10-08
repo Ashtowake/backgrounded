@@ -1,5 +1,8 @@
 # Unreleased
 
+- Keep visible picker previews cached, cancel offscreen loads, and retain recently scrolled cells in cache order.
+- Use finer thumbnail resolution steps so inner-screen grids retain more previews within the same memory budget.
+
 - Add a per-image Slide toggle that overrides album defaults, including outside interval schedules.
 - Make slide duration cover the entire configured range rather than multiplying it by image travel distance.
 - Match slide frame pacing to its actual movement distance and duration.
