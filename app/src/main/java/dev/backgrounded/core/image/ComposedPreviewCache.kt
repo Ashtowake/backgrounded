@@ -34,6 +34,7 @@ class ComposedPreviewCache
             val surface: WallpaperSurface,
             val target: DisplayTarget,
             val width: Int,
+            val height: Int,
         )
 
         @OptIn(kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi::class)
@@ -76,8 +77,19 @@ class ComposedPreviewCache
             surface: WallpaperSurface,
             target: DisplayTarget,
             aspect: Float,
+            previewHeight: Int = 256,
         ): StateFlow<Bitmap?> {
-            val key = Key(background, surface, target, (256 * aspect).toInt().coerceIn(1, 1024))
+            val height = previewHeight.coerceIn(256, 2048)
+            val width = height * aspect
+            val scale = minOf(1f, 2048f / maxOf(width, height.toFloat()))
+            val key =
+                Key(
+                    background,
+                    surface,
+                    target,
+                    (width * scale).toInt().coerceAtLeast(1),
+                    (height * scale).toInt().coerceAtLeast(1),
+                )
             val entry = entries.getOrPut(key) { Entry(key).also { live.add(WeakReference(it)) } }
             live.removeAll { it.get() == null }
             request(entry)
@@ -103,14 +115,15 @@ class ComposedPreviewCache
                     worker.withPermit {
                         if (generation != epoch) return@withPermit
                         val key = entry.key
-                        source = loader.decodeThumbnail(key.background, 512) ?: return@withPermit
+                        source = loader.decodeThumbnail(key.background, maxOf(512, key.width, key.height))
+                            ?: return@withPermit
                         val framing = key.background.framingFor(key.target, key.surface)
                         preview =
                             renderer.renderWindow(
                                 framing, requireNotNull(source),
                                 BackgroundRenderer.Viewport(
                                     key.width,
-                                    256,
+                                    key.height,
                                 ),
                                 ScrollGeometry.scrollFor(
                                     framing,

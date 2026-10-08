@@ -124,6 +124,8 @@ class PhotoPickerViewModel
                     selected =
                         if (id in it.selected) {
                             it.selected - id
+                        } else if (maximum == 1) {
+                            setOf(id)
                         } else if (it.selected.size < maximum) {
                             it.selected + id
                         } else {

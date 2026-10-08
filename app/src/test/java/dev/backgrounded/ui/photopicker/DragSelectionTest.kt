@@ -6,6 +6,10 @@ import org.junit.Test
 class DragSelectionTest {
     private val ids = (0..9).map { "photo-$it" }
 
+    @Test fun `single image selection follows the finger and replaces a previous choice`() {
+        assertEquals(setOf(ids[6]), DragSelection.update(ids, setOf(ids[1]), 2, 6, true, 1))
+    }
+
     @Test fun `drag selects skipped cells between anchor and finger`() {
         assertEquals(ids.subList(2, 7).toSet(), DragSelection.update(ids, emptySet(), 2, 6, true, 100))
     }

@@ -6,8 +6,6 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
@@ -21,18 +19,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -44,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,19 +48,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.backgrounded.R
 import kotlinx.coroutines.delay
 
 @Composable
@@ -73,6 +66,7 @@ fun PhotoPickerDialog(
     onDismiss: () -> Unit,
     onSystemPicker: () -> Unit,
     onSelected: (List<Uri>) -> Unit,
+    title: String = "Add images",
 ) {
     val viewModel: PhotoPickerViewModel = hiltViewModel()
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -80,6 +74,11 @@ fun PhotoPickerDialog(
     val grid = rememberLazyGridState()
     var dragPoint by remember { mutableStateOf<Offset?>(null) }
     var gridHeight by remember { mutableStateOf(0) }
+    var gridWidth by remember { mutableStateOf(100f) }
+    var cellSize by remember { mutableStateOf(100f) }
+    val density = LocalDensity.current.density
+    val columns = ThumbnailGridSizing.columns(gridWidth, cellSize)
+    val thumbnailSize = ThumbnailGridSizing.decodeSize((gridWidth * density / columns).toInt())
     val photoIndex =
         remember(state.items) {
             state.items.filterNot { it.directory }.mapIndexed { index, item -> item.uri.toString() to index }.toMap()
@@ -126,7 +125,7 @@ fun PhotoPickerDialog(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Close picker") }
-                    Text("Add images · ${state.selected.size}/$maximum", modifier = Modifier.weight(1f))
+                    Text("$title · ${state.selected.size}/$maximum", modifier = Modifier.weight(1f))
                     Button(enabled = state.selected.isNotEmpty(), onClick = {
                         onSelected(state.selected.map(Uri::parse))
                         onDismiss()
@@ -179,7 +178,7 @@ fun PhotoPickerDialog(
                         Text(state.path.last().name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                Text("Hold an image, then drag to select a range.", style = MaterialTheme.typography.bodySmall)
+                Text("Hold and drag to select. Pinch to resize previews.", style = MaterialTheme.typography.bodySmall)
                 state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (!state.fullAccess && state.folders.isEmpty()) {
                     Text(
@@ -187,7 +186,14 @@ fun PhotoPickerDialog(
                     )
                 }
                 Box(
-                    Modifier.weight(1f).fillMaxWidth().onSizeChanged { gridHeight = it.height }
+                    Modifier.weight(1f).fillMaxWidth().onSizeChanged {
+                        gridHeight = it.height
+                        gridWidth = it.width / density
+                    }.pinchThumbnailGrid { zoom ->
+                        dragPoint = null
+                        viewModel.endDrag()
+                        cellSize = ThumbnailGridSizing.clampSize(gridWidth, cellSize * zoom)
+                    }
                         .pointerInput(Unit) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = {
@@ -216,13 +222,19 @@ fun PhotoPickerDialog(
                         },
                 ) {
                     LazyVerticalGrid(
-                        GridCells.Adaptive(100.dp),
+                        GridCells.Fixed(columns),
                         state = grid,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         items(state.items, key = { it.uri.toString() }) { item ->
-                            PhotoTile(item, item.uri.toString() in state.selected, viewModel)
+                            PhotoTile(
+                                item,
+                                item.uri.toString() in state.selected,
+                                viewModel,
+                                thumbnailSize,
+                                Modifier.animateItem(),
+                            )
                         }
                     }
                     if (state.loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -247,26 +259,25 @@ private fun PhotoTile(
     item: BrowserItem,
     selected: Boolean,
     viewModel: PhotoPickerViewModel,
+    thumbnailSize: Int,
+    modifier: Modifier,
 ) {
     val action = { if (item.directory) viewModel.enter(item) else viewModel.toggle(item) }
-    Column(Modifier.clickable(onClick = action)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceVariant)) {
-            if (item.directory) {
-                Icon(painterResource(R.drawable.ic_gallery_folder), null, Modifier.align(Alignment.Center).size(48.dp))
-            } else {
-                val image by remember(
-                    item,
-                ) { viewModel.thumbnails.observe(item.thumbnailAsset(), 180) }.collectAsStateWithLifecycle()
-                image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                Checkbox(
-                    selected,
-                    onCheckedChange = { action() },
-                    modifier =
-                        Modifier.align(Alignment.TopEnd)
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f), CircleShape),
-                )
-            }
+    val image by remember(item, thumbnailSize) {
+        if (item.directory) {
+            kotlinx.coroutines.flow.MutableStateFlow<android.graphics.Bitmap?>(null)
+        } else {
+            viewModel.thumbnails.observe(item.thumbnailAsset(), thumbnailSize)
         }
-        Text(item.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
+    }.collectAsStateWithLifecycle()
+    var readyImage by remember(item) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    SideEffect { if (image != null) readyImage = image }
+    GalleryPreview(
+        item.name,
+        image ?: readyImage,
+        modifier.fillMaxWidth().aspectRatio(1f).clickable(onClick = action),
+        selected = if (item.directory) null else selected,
+        onToggle = action,
+        directory = item.directory,
+    )
 }
