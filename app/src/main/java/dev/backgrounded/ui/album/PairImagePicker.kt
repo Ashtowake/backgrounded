@@ -57,7 +57,7 @@ internal fun PairImagePicker(
     var gridWidth by remember { mutableStateOf(100f) }
     var cellSize by remember { mutableStateOf(100f) }
     val columns = ThumbnailGridSizing.columns(gridWidth, cellSize)
-    val previewHeight = ThumbnailGridSizing.composedHeight((gridWidth * density / columns / aspect).toInt())
+    val previewHeight = ThumbnailGridSizing.composedHeight((gridWidth * density / columns / maxOf(1f, aspect)).toInt())
     var draggingAsset by remember { mutableStateOf<Long?>(null) }
     var dragPoint by remember { mutableStateOf<Offset?>(null) }
     var gridHeight by remember { mutableStateOf(0) }
@@ -179,7 +179,7 @@ private fun AlbumImageTile(
     GalleryPreview(
         image.displayName,
         preview ?: readyPreview,
-        modifier.fillMaxWidth().aspectRatio(aspect).clickable { onSelect(image.id) },
+        modifier.fillMaxWidth().aspectRatio(1f).clickable { onSelect(image.id) },
         selected = selected,
         onToggle = { onSelect(image.id) },
         contentScale = ContentScale.Fit,
