@@ -6,9 +6,11 @@ import dev.backgrounded.domain.model.Background
 import dev.backgrounded.domain.render.BitmapLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -27,16 +29,25 @@ class ThumbnailCache
         private class Entry(
             val background: Background,
             val size: Int,
+            val onSubscribe: (Entry) -> Unit,
             val image: MutableStateFlow<Bitmap?> = MutableStateFlow(null),
         ) : StateFlow<Bitmap?> by image {
             var loading = false
             var failedAt = 0L
+
+            override suspend fun collect(collector: FlowCollector<Bitmap?>): Nothing =
+                image.onSubscription { onSubscribe(this@Entry) }.collect(collector)
         }
 
         private val live = mutableListOf<java.lang.ref.WeakReference<Entry>>()
         private var pending = 0
 
-        private val entries = LinkedHashMap<String, Entry>(16, 0.75f, true)
+        private val entries =
+            PreviewEntryStore<String, Entry>(
+                memory.previewCacheBytes,
+                { it.image.value?.allocationByteCount?.toLong() ?: 0 },
+                { it.loading },
+            )
         private val mutableVersion = MutableStateFlow(0)
         val version: StateFlow<Int> = mutableVersion.asStateFlow()
         private var epoch = 0L
@@ -55,7 +66,7 @@ class ThumbnailCache
             val key = "${background.id}:${background.sourceType}:${background.storageRef}:${background.sha256}:$size"
             val entry =
                 entries.getOrPut(key) {
-                    Entry(background, size).also { live.add(java.lang.ref.WeakReference(it)) }
+                    Entry(background, size, ::subscribed).also { live.add(java.lang.ref.WeakReference(it)) }
                 }
             live.removeAll { it.get() == null }
             request(entry)
@@ -63,21 +74,23 @@ class ThumbnailCache
             return entry
         }
 
+        @Synchronized
+        private fun subscribed(entry: Entry) {
+            request(entry)
+        }
+
         @Suppress("TooGenericExceptionCaught", "SwallowedException")
         private fun request(entry: Entry) {
             if (entry.loading || entry.image.value != null) return
             if (entry.failedAt != 0L && android.os.SystemClock.elapsedRealtime() - entry.failedAt < 60000) return
-            if (pending >= 128) {
-                entry.failedAt = android.os.SystemClock.elapsedRealtime()
-                return
-            }
+            if (pending >= MAX_PENDING) return
             pending++
             entry.loading = true
             val generation = epoch
             scope.launch(Dispatchers.IO) {
                 var image: Bitmap? = null
                 try {
-                    image = bitmapLoader.decodeThumbnail(entry.background, entry.size)
+                    image = bitmapLoader.decodeGalleryThumbnail(entry.background, entry.size)
                 } catch (
                     cancelled: kotlinx.coroutines.CancellationException,
                 ) {
@@ -95,6 +108,7 @@ class ThumbnailCache
                             request(entry)
                         }
                         trim()
+                        live.mapNotNull { it.get() }.filter { it.image.subscriptionCount.value > 0 }.forEach(::request)
                     }
                 }
             }
@@ -119,14 +133,10 @@ class ThumbnailCache
         }
 
         private fun trim() {
-            while (entries.size > 128 || entries.values.sumOf {
-                    it.image.value?.allocationByteCount?.toLong() ?: 0
-                } > memory.cacheBytes
-            ) {
-                entries.entries.iterator().apply {
-                    next()
-                    remove()
-                }
-            }
+            entries.trim()
+        }
+
+        private companion object {
+            const val MAX_PENDING = 8
         }
     }

@@ -4,13 +4,18 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.CancellationSignal
+import android.util.Size
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.backgrounded.core.image.ImageMemoryBudget
 import dev.backgrounded.core.security.EncryptedFileCodec
 import dev.backgrounded.core.security.EncryptedImageStore
 import dev.backgrounded.domain.model.Background
 import dev.backgrounded.domain.model.SourceType
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -176,6 +181,58 @@ class BitmapLoader
             background: Background,
             size: Int,
         ): Bitmap? = decode(background, size, size, wallpaperPriority = false)
+
+        /** Provider thumbnails can be cropped, so they are used only for raw gallery cells, never composed layers. */
+        suspend fun decodeGalleryThumbnail(
+            background: Background,
+            size: Int,
+        ): Bitmap? {
+            val uri = Uri.parse(background.storageRef)
+            if (background.sourceType == SourceType.SAF_LINK && uri.scheme == "content") {
+                val thumbnail =
+                    withContext(Dispatchers.IO) {
+                        decodeGate.run(false) { providerThumbnail(uri, size.coerceIn(1, 2048)) }
+                    }
+                if (thumbnail != null) return thumbnail
+            }
+            return decodeThumbnail(background, size)
+        }
+
+        @Suppress("TooGenericExceptionCaught", "SwallowedException") // Providers may not implement thumbnails.
+        private suspend fun providerThumbnail(uri: Uri, size: Int): Bitmap? =
+            coroutineScope {
+                val signal = CancellationSignal()
+                val cancellation =
+                    launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            signal.cancel()
+                        }
+                    }
+                var bitmap: Bitmap? = null
+                try {
+                    memory.reserve(size.toLong() * size * 8).use {
+                        currentCoroutineContext().ensureActive()
+                        bitmap = context.contentResolver.loadThumbnail(uri, Size(size, size), signal)
+                        currentCoroutineContext().ensureActive()
+                        diagnostics.count(diagnosticsEnabled, "provider_thumbnail_loaded")
+                        memory.track(requireNotNull(bitmap))
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    bitmap?.recycle()
+                    throw cancelled
+                } catch (failure: Exception) {
+                    bitmap?.recycle()
+                    currentCoroutineContext().ensureActive()
+                    null
+                } catch (failure: OutOfMemoryError) {
+                    bitmap?.recycle()
+                    null
+                } finally {
+                    cancellation.cancel()
+                }
+            }
 
         suspend fun exists(background: Background): Boolean =
             withContext(Dispatchers.IO) {

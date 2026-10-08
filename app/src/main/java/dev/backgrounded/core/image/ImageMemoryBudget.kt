@@ -19,6 +19,7 @@ class ImageMemoryBudget
     ) {
         val limitBytes = minOf(192L * MIB, context.getSystemService(ActivityManager::class.java).memoryClass * MIB / 2)
         val cacheBytes = minOf(16L * MIB, limitBytes / 8).toInt()
+        val previewCacheBytes = minOf(32L * MIB, limitBytes / 4)
         private val bitmaps = WeakHashMap<Bitmap, Long>()
         private var reservedBytes = 0L
 

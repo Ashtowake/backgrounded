@@ -10,8 +10,10 @@ import dev.backgrounded.domain.render.BitmapLoader
 import dev.backgrounded.domain.render.ScrollGeometry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -38,13 +40,25 @@ class ComposedPreviewCache
         )
 
         @OptIn(kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi::class)
-        private class Entry(val key: Key, val state: MutableStateFlow<Bitmap?> = MutableStateFlow(null)) :
+        private class Entry(
+            val key: Key,
+            val onSubscribe: (Entry) -> Unit,
+            val state: MutableStateFlow<Bitmap?> = MutableStateFlow(null),
+        ) :
             StateFlow<Bitmap?> by state {
             var loading = false
             var failedAt = 0L
+
+            override suspend fun collect(collector: FlowCollector<Bitmap?>): Nothing =
+                state.onSubscription { onSubscribe(this@Entry) }.collect(collector)
         }
 
-        private val entries = LinkedHashMap<Key, Entry>(16, 0.75f, true)
+        private val entries =
+            PreviewEntryStore<Key, Entry>(
+                memory.previewCacheBytes,
+                { it.state.value?.allocationByteCount?.toLong() ?: 0 },
+                { it.loading },
+            )
         private val live = mutableListOf<WeakReference<Entry>>()
         private val worker = Semaphore(1)
         private var epoch = 0L
@@ -90,21 +104,23 @@ class ComposedPreviewCache
                     (width * scale).toInt().coerceAtLeast(1),
                     (height * scale).toInt().coerceAtLeast(1),
                 )
-            val entry = entries.getOrPut(key) { Entry(key).also { live.add(WeakReference(it)) } }
+            val entry = entries.getOrPut(key) { Entry(key, ::subscribed).also { live.add(WeakReference(it)) } }
             live.removeAll { it.get() == null }
             request(entry)
             trim()
             return entry
         }
 
+        @Synchronized
+        private fun subscribed(entry: Entry) {
+            request(entry)
+        }
+
         @Suppress("TooGenericExceptionCaught", "SwallowedException")
         private fun request(entry: Entry) {
             if (entry.loading || entry.state.value != null) return
             if (entry.failedAt != 0L && android.os.SystemClock.elapsedRealtime() - entry.failedAt < 60000) return
-            if (pending >= 128) {
-                entry.failedAt = android.os.SystemClock.elapsedRealtime()
-                return
-            }
+            if (pending >= MAX_PENDING) return
             pending++
             entry.loading = true
             val generation = epoch
@@ -150,20 +166,17 @@ class ComposedPreviewCache
                         }
                         if (generation != epoch && entry.state.subscriptionCount.value > 0) request(entry)
                         trim()
+                        live.mapNotNull { it.get() }.filter { it.state.subscriptionCount.value > 0 }.forEach(::request)
                     }
                 }
             }
         }
 
         private fun trim() {
-            while (entries.size > 128 || entries.values.sumOf {
-                    it.state.value?.allocationByteCount?.toLong() ?: 0
-                } > memory.cacheBytes
-            ) {
-                entries.entries.iterator().apply {
-                    next()
-                    remove()
-                }
-            }
+            entries.trim()
+        }
+
+        private companion object {
+            const val MAX_PENDING = 8
         }
     }

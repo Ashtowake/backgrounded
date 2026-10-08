@@ -1,5 +1,8 @@
 # Unreleased
 
+- Retain more recent picker previews without evicting queued loads or creating duplicate decodes.
+- Use provider thumbnails for gallery cells and retry visible cells when the bounded preview queue has capacity.
+
 - Select existing album images for pair home/lock slots, including hidden and encrypted images.
 - Add new slot images through the app picker and explicitly choose whether to move their originals.
 - Preserve replaced images and their recovery metadata, including retained images in configuration exports.
