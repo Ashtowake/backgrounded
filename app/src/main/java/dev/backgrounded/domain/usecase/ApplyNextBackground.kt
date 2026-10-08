@@ -49,10 +49,17 @@ class ApplyNextBackground
             albumIdOverride: Long? = null,
             expectedScheduleAt: Long? = null,
             randomize: Boolean = false,
+            expectedPairId: Long? = null,
+            expectedChangedAt: Long? = null,
         ): RotationResult =
             coordinator.run(RotationResult.Busy, automatic = trigger in AUTOMATIC_TRIGGERS) {
                 val startedAt = android.os.SystemClock.elapsedRealtime()
                 val settings = settingsStore.settings.first()
+                if (expectedPairId != null && settings.currentPairId != expectedPairId ||
+                    expectedChangedAt != null && settings.currentChangedAt != expectedChangedAt
+                ) {
+                    return@run RotationResult.Unavailable
+                }
                 if (expectedScheduleAt != null && expectedScheduleAt != settings.nextTriggerAt) {
                     return@run RotationResult.Unavailable
                 }

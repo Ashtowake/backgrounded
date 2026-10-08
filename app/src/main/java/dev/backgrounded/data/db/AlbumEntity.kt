@@ -31,6 +31,8 @@ data class AlbumEntity(
     @ColumnInfo(defaultValue = "800") val intervalTransitionMs: Int = 800,
     @ColumnInfo(defaultValue = "'OFF'") val slideMode: String = "OFF",
     @ColumnInfo(defaultValue = "10.0") val slideSpeedPxPerSecond: Float = 10f,
+    @ColumnInfo(defaultValue = "108.0") val slideSecondsPerScreen: Float = 108f,
+    @ColumnInfo(defaultValue = "0") val slideAdvanceOnEnd: Boolean = false,
     @ColumnInfo(defaultValue = "1") val crossfadeEnabled: Boolean = true,
     @ColumnInfo(defaultValue = "800") val crossfadeDurationMs: Int = 800,
 )

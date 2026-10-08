@@ -47,6 +47,8 @@ fun AlbumEntity.toModel(): Album =
         intervalSeconds = intervalSeconds,
         slideMode = SlideMode.from(slideMode),
         slideSpeedPxPerSecond = slideSpeedPxPerSecond,
+        slideSecondsPerScreen = slideSecondsPerScreen,
+        slideAdvanceOnEnd = slideAdvanceOnEnd,
         crossfadeEnabled = crossfadeEnabled,
         crossfadeDurationMs = crossfadeDurationMs,
     )
@@ -75,6 +77,8 @@ fun Album.toEntity(): AlbumEntity =
         intervalSeconds = intervalSeconds,
         slideMode = slideMode.name,
         slideSpeedPxPerSecond = slideSpeedPxPerSecond,
+        slideSecondsPerScreen = slideSecondsPerScreen,
+        slideAdvanceOnEnd = slideAdvanceOnEnd,
         crossfadeEnabled = crossfadeEnabled,
         crossfadeDurationMs = crossfadeDurationMs,
     )
@@ -156,6 +160,11 @@ fun BackgroundFramingEntity.toModel(): Framing =
         gyroIntensity = gyroIntensity,
         mirrorX = mirrorX,
         mirrorY = mirrorY,
+        slideModeOverride = slideModeOverride,
+        slideSecondsPerScreen = slideSecondsPerScreen,
+        slideStartFraction = slideStartFraction,
+        slideEndFraction = slideEndFraction,
+        slideReservedFraction = slideReservedFraction,
     )
 
 fun Framing.toEntity(
@@ -192,6 +201,11 @@ fun Framing.toEntity(
         gyroIntensity = gyroIntensity,
         mirrorX = mirrorX,
         mirrorY = mirrorY,
+        slideModeOverride = slideModeOverride,
+        slideSecondsPerScreen = slideSecondsPerScreen,
+        slideStartFraction = slideStartFraction,
+        slideEndFraction = slideEndFraction,
+        slideReservedFraction = slideReservedFraction,
     )
 
 fun Background.framingEntities(): List<BackgroundFramingEntity> =

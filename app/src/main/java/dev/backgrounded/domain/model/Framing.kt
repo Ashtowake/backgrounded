@@ -36,6 +36,11 @@ data class Framing(
     val gyroIntensity: Int,
     val mirrorX: Boolean = false,
     val mirrorY: Boolean = false,
+    val slideModeOverride: String? = null,
+    val slideSecondsPerScreen: Float? = null,
+    val slideStartFraction: Float = 0f,
+    val slideEndFraction: Float = 1f,
+    val slideReservedFraction: Float = 0.25f,
 ) {
     companion object {
         const val DEFAULT_BLUR_INTENSITY = 35

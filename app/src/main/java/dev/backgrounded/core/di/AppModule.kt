@@ -44,6 +44,7 @@ object AppModule {
                 BackgroundedDatabase.MIGRATION_9_10,
                 BackgroundedDatabase.MIGRATION_10_11,
                 BackgroundedDatabase.MIGRATION_12_13,
+                BackgroundedDatabase.MIGRATION_13_14,
                 BackgroundedDatabase.crossfadeMigration {
                     runBlocking(Dispatchers.IO) { settingsStore.legacyCrossfade() }
                 },

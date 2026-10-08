@@ -18,6 +18,7 @@ import dev.backgrounded.domain.model.FitMode
 import dev.backgrounded.domain.model.Framing
 import dev.backgrounded.domain.model.FramingKey
 import dev.backgrounded.domain.model.ScrollMode
+import dev.backgrounded.domain.model.SlideMode
 import dev.backgrounded.domain.model.WallpaperSurface
 import dev.backgrounded.domain.render.BackgroundRenderer
 import dev.backgrounded.domain.render.BitmapLoader
@@ -39,6 +40,8 @@ import javax.inject.Inject
 
 data class EditorUiState(
     val pair: BackgroundPair? = null,
+    val album: dev.backgrounded.domain.model.Album? = null,
+    val slidePreviewProgress: Float? = null,
     val targets: List<DisplayTargetInfo> = emptyList(),
     val expandedKey: FramingKey? = null,
     val scrollPreview: Float = 0.5f,
@@ -75,7 +78,8 @@ class EditorViewModel
             viewModelScope.launch {
                 val targets = displayRepository.targets()
                 val pair = albumRepository.resolvedPair(pairId)
-                mutableState.update { it.copy(pair = pair, targets = targets) }
+                val album = pair?.let { albumRepository.getAlbum(it.albumId) }
+                mutableState.update { it.copy(pair = pair, targets = targets, album = album) }
                 renderRequests.trySend(Unit)
             }
             viewModelScope.launch {
@@ -107,7 +111,7 @@ class EditorViewModel
         }
 
         fun expand(key: FramingKey) {
-            mutableState.update { it.copy(expandedKey = key) }
+            mutableState.update { it.copy(expandedKey = key, slidePreviewProgress = null) }
             renderRequests.trySend(Unit)
         }
 
@@ -138,6 +142,42 @@ class EditorViewModel
 
         fun setMirrorY(enabled: Boolean) = updateFraming { it.copy(mirrorY = enabled) }
 
+        fun setSlideFraming(
+            framing: Framing,
+            previewAt: Float? = null,
+        ) {
+            mutableState.update { it.copy(slidePreviewProgress = previewAt) }
+            updateFraming {
+                it.copy(
+                    slideModeOverride = framing.slideModeOverride,
+                    slideSecondsPerScreen = framing.slideSecondsPerScreen,
+                    slideStartFraction = framing.slideStartFraction,
+                    slideEndFraction = framing.slideEndFraction,
+                    slideReservedFraction = framing.slideReservedFraction,
+                    scrollStartFraction = framing.slideStartFraction,
+                    scrollSpanFraction = framing.slideEndFraction - framing.slideStartFraction,
+                )
+            }
+        }
+
+        fun setSlidePreview(
+            progress: Float,
+            launcherOffset: Float,
+        ) {
+            mutableState.update {
+                it.copy(
+                    slidePreviewProgress = progress.coerceIn(0f, 1f),
+                    scrollPreview = launcherOffset.coerceIn(0f, 1f),
+                )
+            }
+            renderRequests.trySend(Unit)
+        }
+
+        fun clearSlidePreview() {
+            mutableState.update { it.copy(slidePreviewProgress = null) }
+            renderRequests.trySend(Unit)
+        }
+
         fun setScrollEnabled(enabled: Boolean) =
             updateFraming { framing ->
                 if (enabled) {
@@ -164,6 +204,8 @@ class EditorViewModel
                 framing.copy(
                     scrollStartFraction = left,
                     scrollSpanFraction = (right - left).coerceAtLeast(ScrollGeometry.MIN_SPAN),
+                    slideStartFraction = left,
+                    slideEndFraction = right,
                 )
             }
 
@@ -175,6 +217,8 @@ class EditorViewModel
                 framing.copy(
                     scrollStartFraction = left,
                     scrollSpanFraction = right - left,
+                    slideStartFraction = left,
+                    slideEndFraction = right,
                 )
             }
 
@@ -413,6 +457,15 @@ class EditorViewModel
                                 scrollOffset = state.scrollPreview,
                                 dim = asset.dimForLock && key.surface == WallpaperSurface.LOCK,
                                 allowScroll = key.surface == WallpaperSurface.HOME,
+                                slidePreview =
+                                    state.slidePreviewProgress?.let { progress ->
+                                        dev.backgrounded.domain.render.SlideMotion.Preview(
+                                            framing.slideModeOverride?.let(SlideMode::from)
+                                                ?: state.album?.slideMode ?: SlideMode.OFF,
+                                            framing.slideSecondsPerScreen ?: state.album?.slideSecondsPerScreen ?: 108f,
+                                            progress,
+                                        )
+                                    },
                             )
                         }.filterValues { it != null }.mapValues { entry -> entry.value!! }
 

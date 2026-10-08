@@ -22,6 +22,8 @@ data class Album(
     val intervalSeconds: Int? = null,
     val slideMode: SlideMode = SlideMode.OFF,
     val slideSpeedPxPerSecond: Float = 10f,
+    val slideSecondsPerScreen: Float = 108f,
+    val slideAdvanceOnEnd: Boolean = false,
     val crossfadeEnabled: Boolean = true,
     val crossfadeDurationMs: Int = 800,
 )

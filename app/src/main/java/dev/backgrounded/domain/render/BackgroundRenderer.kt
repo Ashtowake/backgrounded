@@ -10,7 +10,6 @@ import android.graphics.RectF
 import android.util.LruCache
 import dev.backgrounded.core.image.ImageMemoryBudget
 import dev.backgrounded.domain.model.BackdropType
-import dev.backgrounded.domain.model.FitMode
 import dev.backgrounded.domain.model.Framing
 import javax.inject.Singleton
 import kotlin.math.ceil
@@ -71,6 +70,7 @@ class BackgroundRenderer
         }
 
         /** Renders the visible window at the frame's scroll offset into a new screen-sized bitmap. */
+        @Suppress("LongParameterList") // Rendering inputs remain explicit; slide preview is optional.
         fun renderWindow(
             framing: Framing,
             source: Bitmap,
@@ -79,9 +79,36 @@ class BackgroundRenderer
             scrollOffset: Float,
             dim: Boolean,
             allowScroll: Boolean = true,
+            slidePreview: SlideMotion.Preview? = null,
         ): Bitmap? {
             if (viewport.width <= 0 || viewport.height <= 0) return null
             val rotated = rotated(source, framing.rotationDegrees)
+            val previewPosition =
+                slidePreview?.let { preview ->
+                    val placement =
+                        FitGeometry.placement(
+                            FitGeometry.Framing(
+                                framing.fitMode,
+                                framing.crop,
+                                framing.zoom,
+                                framing.panX,
+                                framing.panY,
+                                framing.stretchX,
+                                framing.stretchY,
+                            ),
+                            rotated.width,
+                            rotated.height,
+                            viewport.width,
+                            viewport.height,
+                        ).destination
+                    SlideMotion.plan(
+                        preview.mode,
+                        preview.secondsPerScreen,
+                        framing,
+                        SlideMotion.Geometry(placement.width(), placement.height(), viewport.width, viewport.height),
+                        allowScroll && scroll.slackPixels > 0,
+                    )?.let { SlideMotion.position(it, preview.progress, scrollOffset) }
+                }
             val available = memory?.remaining() ?: Long.MAX_VALUE
             val scale =
                 kotlin.math.sqrt(available.toDouble() / (viewport.width.toLong() * viewport.height * 4))
@@ -108,6 +135,7 @@ class BackgroundRenderer
                             alpha = 255,
                             allowScroll = allowScroll,
                             preparedBackdrop = prepareBackdrop(rotated, framing),
+                            slide = previewPosition,
                         ),
                 )
                 completed = true
@@ -193,21 +221,21 @@ class BackgroundRenderer
                 )
             }
             frame.slide?.let { slide ->
-                val coverageScale =
-                    if (framing.fitMode == FitMode.FIT) {
-                        1f
-                    } else {
-                        max(
-                            1f + slide.travelX / destination.width(),
-                            1f + slide.travelY / destination.height(),
-                        )
-                    }
-                val scale = coverageScale * slide.zoom
+                val scale = slide.zoom
                 destination.inset(
                     -(scale - 1f) * destination.width() / 2f,
                     -(scale - 1f) * destination.height() / 2f,
                 )
-                destination.offset(slide.offsetX, slide.offsetY)
+                slide.fractionX?.let { fraction ->
+                    val width = destination.width() - margin * 2
+                    val left = (viewport.width - width) * fraction - margin + translation
+                    destination.offset(left - destination.left, 0f)
+                }
+                slide.fractionY?.let { fraction ->
+                    val height = destination.height() - margin * 2
+                    val top = (viewport.height - height) * fraction - margin
+                    destination.offset(0f, top - destination.top)
+                }
             }
             if (framing.mirrorX || framing.mirrorY) {
                 canvas.save()

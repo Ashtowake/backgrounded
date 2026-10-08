@@ -116,11 +116,15 @@ class AlbumSettingsViewModel
 
         fun setSlideOptions(
             mode: SlideMode,
-            speedPxPerSecond: Float,
+            secondsPerScreen: Float,
         ) {
             viewModelScope.launch {
-                albumRepository.setSlideOptions(albumId, mode, speedPxPerSecond)
+                albumRepository.setSlideOptions(albumId, mode, secondsPerScreen)
             }
+        }
+
+        fun setSlideAdvanceOnEnd(enabled: Boolean) {
+            viewModelScope.launch { albumRepository.setSlideAdvanceOnEnd(albumId, enabled) }
         }
 
         fun setSchedule(

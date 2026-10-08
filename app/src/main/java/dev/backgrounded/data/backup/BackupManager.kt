@@ -50,6 +50,8 @@ data class AlbumBackup(
     val intervalSeconds: Int? = null,
     val slideMode: String = "OFF",
     val slideSpeedPxPerSecond: Float = 10f,
+    val slideSecondsPerScreen: Float? = null,
+    val slideAdvanceOnEnd: Boolean = false,
     val crossfadeEnabled: Boolean? = null,
     val crossfadeDurationMs: Int = 800,
     val rotationEnabled: Boolean = true,
@@ -135,6 +137,11 @@ data class FramingBackup(
     val gyroIntensity: Int = Framing.DEFAULT_GYRO_INTENSITY,
     val mirrorX: Boolean = false,
     val mirrorY: Boolean = false,
+    val slideModeOverride: String? = null,
+    val slideSecondsPerScreen: Float? = null,
+    val slideStartFraction: Float = 0f,
+    val slideEndFraction: Float = 1f,
+    val slideReservedFraction: Float = 0.25f,
 )
 
 @Serializable
@@ -158,7 +165,7 @@ data class SettingsBackup(
     val widgetPinnedAlbumIndex: Int? = null,
 )
 
-private const val CURRENT_SCHEMA = 8
+private const val CURRENT_SCHEMA = 9
 
 @Singleton
 class BackupManager
@@ -249,6 +256,10 @@ class BackupManager
                                                 ?.coerceAtMost(359999)?.toInt(),
                                     slideMode = albumBackup.slideMode,
                                     slideSpeedPxPerSecond = albumBackup.slideSpeedPxPerSecond,
+                                    slideSecondsPerScreen =
+                                        albumBackup.slideSecondsPerScreen
+                                            ?: (1080f / albumBackup.slideSpeedPxPerSecond).coerceIn(1f, 3600f),
+                                    slideAdvanceOnEnd = albumBackup.slideAdvanceOnEnd,
                                     crossfadeEnabled =
                                         albumBackup.crossfadeEnabled
                                             ?: backup.settings?.crossfadeEnabled ?: true,
@@ -271,7 +282,7 @@ class BackupManager
                         val imageIds =
                             images.mapIndexed { index, image ->
                                 val id = database.backgroundDao().insert(image.toEntity(albumId, index))
-                                database.framingDao().upsertAll(image.toFramings(id))
+                                database.framingDao().upsertAll(image.toFramings(id, backup.schemaVersion < 9))
                                 id
                             }
                         val pairBackups = albumBackup.pairs.ifEmpty { images.indices.map { PairBackup(it, it) } }
@@ -353,6 +364,8 @@ class BackupManager
                 intervalSeconds = intervalSeconds,
                 slideMode = slideMode,
                 slideSpeedPxPerSecond = slideSpeedPxPerSecond,
+                slideSecondsPerScreen = slideSecondsPerScreen,
+                slideAdvanceOnEnd = slideAdvanceOnEnd,
                 crossfadeEnabled = crossfadeEnabled,
                 crossfadeDurationMs = crossfadeDurationMs,
                 rotationEnabled = rotationEnabled,
@@ -423,6 +436,11 @@ class BackupManager
                             gyroIntensity = framing.gyroIntensity,
                             mirrorX = framing.mirrorX,
                             mirrorY = framing.mirrorY,
+                            slideModeOverride = framing.slideModeOverride,
+                            slideSecondsPerScreen = framing.slideSecondsPerScreen,
+                            slideStartFraction = framing.slideStartFraction,
+                            slideEndFraction = framing.slideEndFraction,
+                            slideReservedFraction = framing.slideReservedFraction,
                         )
                     },
             )
@@ -446,15 +464,32 @@ class BackupManager
                 framings = emptyMap(),
             ).toEntity()
 
-        private fun BackgroundBackup.toFramings(backgroundId: Long): List<BackgroundFramingEntity> {
+        private fun BackgroundBackup.toFramings(
+            backgroundId: Long,
+            legacySlideRange: Boolean,
+        ): List<BackgroundFramingEntity> {
             if (framings.isNotEmpty()) {
                 return framings.flatMap { framing ->
                     val display = DisplayTarget.from(framing.target)
+                    val model =
+                        framing.toModel().let { current ->
+                            if (legacySlideRange) {
+                                val start = current.scrollStartFraction.coerceIn(0f, 0.95f)
+                                current.copy(
+                                    slideStartFraction = start,
+                                    slideEndFraction =
+                                        (current.scrollStartFraction + current.scrollSpanFraction)
+                                            .coerceIn(start + 0.05f, 1f),
+                                )
+                            } else {
+                                current
+                            }
+                        }
                     val surfaces =
                         framing.surface?.let { surface -> listOf(WallpaperSurface.from(surface)) }
                             ?: WallpaperSurface.entries
                     surfaces.map { surface ->
-                        framing.toModel().toEntity(FramingKey(display, surface), backgroundId)
+                        model.toEntity(FramingKey(display, surface), backgroundId)
                     }
                 }
             }
@@ -520,6 +555,11 @@ class BackupManager
                 gyroIntensity = gyroIntensity,
                 mirrorX = mirrorX,
                 mirrorY = mirrorY,
+                slideModeOverride = slideModeOverride,
+                slideSecondsPerScreen = slideSecondsPerScreen,
+                slideStartFraction = slideStartFraction,
+                slideEndFraction = slideEndFraction,
+                slideReservedFraction = slideReservedFraction,
             )
 
         private fun appVersion(): String =

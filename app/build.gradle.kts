@@ -26,8 +26,8 @@ android {
         applicationId = providers.gradleProperty("qaApplicationId").getOrElse("dev.backgrounded")
         minSdk = 31
         targetSdk = 36
-        versionCode = 5003
-        versionName = "0.5.3"
+        versionCode = 5004
+        versionName = "0.5.4-dev"
         testInstrumentationRunner = "dev.backgrounded.HardeningInstrumentation"
     }
 

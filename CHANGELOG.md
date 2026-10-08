@@ -1,5 +1,14 @@
 # Unreleased
 
+- Reserve slide travel within the scroll range on every home page, including the last page.
+- Use resolution-independent album slide speeds with per-composition speed and direction overrides.
+- Treat the interval as the maximum display duration; optionally advance at the slide endpoint or crossfade to its start.
+- Add editor controls for shared slide/scroll ranges, reserved travel, and endpoint previews.
+- Preserve the physical rotation direction of editor gestures when mirroring images.
+- Add an in-app photo picker with long-press range selection, edge auto-scroll, folder access, and a system-picker fallback.
+- Increase the image selection limit from 50 to 100.
+- Migrate Room 13 to 14 and export configuration schema 9 while retaining legacy imports.
+
 - Try the direct live wallpaper preview before system picker fallbacks, even when package queries hide it.
 - Handle unavailable or restricted wallpaper pickers without crashing during setup or from Settings.
 

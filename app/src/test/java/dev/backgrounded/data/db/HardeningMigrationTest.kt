@@ -1,5 +1,6 @@
 package dev.backgrounded.data.db
 
+import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import kotlinx.coroutines.runBlocking
@@ -16,7 +17,7 @@ import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 class HardeningMigrationTest {
-    @Test fun `version twelve cold opens with strict version thirteen validation`() =
+    @Test fun `version twelve cold opens through all current migrations with strict validation`() =
         runBlocking {
             val context = RuntimeEnvironment.getApplication()
             val name = "migration-hardening.db"
@@ -43,12 +44,39 @@ class HardeningMigrationTest {
                     }
                 }
                 schema.getValue("setupQueries").jsonArray.forEach { old.execSQL(it.jsonPrimitive.content) }
+                insertLegacy(old, "albums", mapOf("id" to 1L, "name" to "Keep", "slideSpeedPxPerSecond" to 54f))
+                insertLegacy(old, "backgrounds", mapOf("id" to 1L, "albumId" to 1L))
+                insertLegacy(
+                    old,
+                    "background_framings",
+                    mapOf(
+                        "backgroundId" to 1L,
+                        "displayTarget" to "COVER",
+                        "surface" to "HOME",
+                        "scrollStartFraction" to 1f,
+                        "scrollSpanFraction" to 0.1f,
+                    ),
+                )
                 old.version = 12
             }
             val db =
                 Room.databaseBuilder(context, BackgroundedDatabase::class.java, name)
-                    .addMigrations(BackgroundedDatabase.MIGRATION_12_13).build()
+                    .addMigrations(BackgroundedDatabase.MIGRATION_12_13, BackgroundedDatabase.MIGRATION_13_14).build()
             try {
+                db.openHelper.readableDatabase.query(
+                    "SELECT slideSecondsPerScreen, slideAdvanceOnEnd FROM albums",
+                ).use {
+                    it.moveToFirst()
+                    assertEquals(20f, it.getFloat(0), 0f)
+                    assertEquals(0, it.getInt(1))
+                }
+                db.openHelper.readableDatabase.query(
+                    "SELECT slideStartFraction, slideEndFraction FROM background_framings",
+                ).use {
+                    it.moveToFirst()
+                    assertEquals(0.95f, it.getFloat(0), 0.00001f)
+                    assertEquals(1f, it.getFloat(1), 0f)
+                }
                 assertEquals(0, db.historyDao().count())
                 assertEquals(0, db.hardeningDao().pendingOperations())
                 db.hardeningDao().recordDocument(ScanDocumentEntity(1, "document", 10, 20, "DUPLICATE"))
@@ -58,4 +86,29 @@ class HardeningMigrationTest {
                 context.deleteDatabase(name)
             }
         }
+
+    @Suppress("NestedBlockDepth") // Populate required columns of the exported legacy schema.
+    private fun insertLegacy(db: SQLiteDatabase, table: String, overrides: Map<String, Any>) {
+        val values = ContentValues()
+        db.rawQuery("PRAGMA table_info($table)", null).use { columns ->
+            while (columns.moveToNext()) {
+                val column = columns.getString(1)
+                val value = overrides[column]
+                when (value) {
+                    is String -> values.put(column, value)
+                    is Long -> values.put(column, value)
+                    is Float -> values.put(column, value)
+                    else ->
+                        if (columns.getInt(3) != 0 && columns.isNull(4)) {
+                            when (columns.getString(2)) {
+                                "TEXT" -> values.put(column, "")
+                                "REAL" -> values.put(column, 0f)
+                                else -> values.put(column, 0L)
+                            }
+                        }
+                }
+            }
+        }
+        db.insertOrThrow(table, null, values)
+    }
 }

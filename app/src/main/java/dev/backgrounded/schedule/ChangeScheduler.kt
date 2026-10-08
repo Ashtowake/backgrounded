@@ -45,8 +45,12 @@ class ChangeScheduler
         private var armedWallAt = 0L
         private var backoffSeconds = 60L
         private var blocked = false
+
+        data class Due(val at: Long, val pairId: Long? = null, val changedAt: Long? = null)
+
+        private var motionRequest: Pair<Long?, Long>? = null
         private val mutableDue =
-            MutableSharedFlow<Long>(
+            MutableSharedFlow<Due>(
                 extraBufferCapacity = 1,
                 onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
             )
@@ -60,15 +64,40 @@ class ChangeScheduler
             if (!changed) return
             if (visibleEngines.isEmpty()) {
                 timer?.cancel()
-                mutableDue.tryEmit(Long.MIN_VALUE)
+                mutableDue.tryEmit(Due(Long.MIN_VALUE))
             }
-            scope.launch { rearm() }
+            scope.launch {
+                mutex.withLock { motionRequest = null }
+                rearm()
+            }
         }
 
         fun hasVisibleEngine(): Boolean = visibleEngines.isNotEmpty()
 
+        @Suppress("ComplexCondition") // Reject stale or duplicate engine completions before submitting rotation.
+        suspend fun motionEnded(
+            pairId: Long?,
+            changedAt: Long,
+        ) = mutex.withLock {
+            val settings = settingsStore.settings.first()
+            val key = pairId to changedAt
+            if (!hasVisibleEngine() || settings.rotationPaused || blocked || motionRequest == key ||
+                settings.currentPairId != pairId || settings.currentChangedAt != changedAt
+            ) {
+                return@withLock
+            }
+            val album = settings.activeAlbumId?.let { albumRepository.getAlbum(it) } ?: return@withLock
+            if (album.scheduleType != ScheduleType.INTERVAL || !album.slideAdvanceOnEnd) return@withLock
+            motionRequest = key
+            timer?.cancel()
+            mutableDue.emit(Due(settings.nextTriggerAt, pairId, changedAt))
+        }
+
         suspend fun authenticated() {
-            mutex.withLock { blocked = false }
+            mutex.withLock {
+                blocked = false
+                motionRequest = null
+            }
             rearm()
         }
 
@@ -82,7 +111,7 @@ class ChangeScheduler
                     timer =
                         scope.launch {
                             delay(wait * 1000)
-                            if (hasVisibleEngine()) mutableDue.emit(settingsStore.settings.first().nextTriggerAt)
+                            if (hasVisibleEngine()) mutableDue.emit(Due(settingsStore.settings.first().nextTriggerAt))
                         }
                 }
             }
@@ -94,6 +123,7 @@ class ChangeScheduler
                 timer?.cancel()
                 val settings = settingsStore.settings.first()
                 if (settings.rotationPaused) {
+                    motionRequest = null
                     settingsStore.setNextTriggerAt(0)
                     return@withLock
                 }
@@ -102,9 +132,11 @@ class ChangeScheduler
                 val album = albumRepository.getAlbum(albumId) ?: return@withLock
                 val signature =
                     "$albumId:${album.scheduleType}:${album.intervalSeconds}:${album.intervalMinutes}:" +
-                        "${album.fixedTimes}:${album.lastChangedAt}"
+                        "${album.fixedTimes}:${album.lastChangedAt}:${album.slideMode}:" +
+                        "${album.slideSecondsPerScreen}:${album.slideAdvanceOnEnd}"
                 val changed = signature != fingerprint
                 if (changed) {
+                    motionRequest = null
                     blocked = false
                     backoffSeconds = 60
                 }
@@ -169,7 +201,7 @@ class ChangeScheduler
                 timer =
                     scope.launch {
                         delay(wait)
-                        if (hasVisibleEngine()) mutableDue.emit(at)
+                        if (hasVisibleEngine()) mutableDue.emit(Due(at))
                     }
             }
 

@@ -218,13 +218,18 @@ class AlbumRepository
         suspend fun setSlideOptions(
             id: Long,
             mode: dev.backgrounded.domain.model.SlideMode,
-            speedPxPerSecond: Float,
+            secondsPerScreen: Float,
         ) = update(id) {
             it.copy(
                 slideMode = mode.name,
-                slideSpeedPxPerSecond = speedPxPerSecond.coerceIn(0.1f, 120f),
+                slideSecondsPerScreen = secondsPerScreen.coerceIn(1f, 3600f),
             )
         }
+
+        suspend fun setSlideAdvanceOnEnd(
+            id: Long,
+            enabled: Boolean,
+        ) = update(id) { it.copy(slideAdvanceOnEnd = enabled) }
 
         suspend fun setSchedule(
             id: Long,

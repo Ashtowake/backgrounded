@@ -19,7 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         OperationJournalEntity::class,
         PlaybackCommitEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 abstract class BackgroundedDatabase : RoomDatabase() {
@@ -42,6 +42,37 @@ abstract class BackgroundedDatabase : RoomDatabase() {
     abstract fun hardeningDao(): HardeningDao
 
     companion object {
+        val MIGRATION_13_14 =
+            object : Migration(13, 14) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE `albums` ADD COLUMN `slideSecondsPerScreen` REAL NOT NULL DEFAULT 108.0")
+                    db.execSQL("ALTER TABLE `albums` ADD COLUMN `slideAdvanceOnEnd` INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL(
+                        "UPDATE `albums` SET `slideSecondsPerScreen` = " +
+                            "MAX(1.0, MIN(3600.0, 1080.0 / MAX(0.1, `slideSpeedPxPerSecond`)))",
+                    )
+                    db.execSQL("ALTER TABLE `background_framings` ADD COLUMN `slideModeOverride` TEXT")
+                    db.execSQL("ALTER TABLE `background_framings` ADD COLUMN `slideSecondsPerScreen` REAL")
+                    db.execSQL(
+                        "ALTER TABLE `background_framings` ADD COLUMN `slideStartFraction` REAL NOT NULL DEFAULT 0.0",
+                    )
+                    db.execSQL(
+                        "ALTER TABLE `background_framings` ADD COLUMN `slideEndFraction` REAL NOT NULL DEFAULT 1.0",
+                    )
+                    db.execSQL(
+                        "ALTER TABLE `background_framings` ADD COLUMN " +
+                            "`slideReservedFraction` REAL NOT NULL DEFAULT 0.25",
+                    )
+                    db.execSQL(
+                        "UPDATE `background_framings` SET " +
+                            "`slideStartFraction` = MAX(0.0, MIN(0.95, `scrollStartFraction`)), " +
+                            "`slideEndFraction` = MIN(1.0, MAX(" +
+                            "MAX(0.0, MIN(0.95, `scrollStartFraction`)) + 0.05, " +
+                            "`scrollStartFraction` + `scrollSpanFraction`))",
+                    )
+                }
+            }
+
         val MIGRATION_12_13 =
             object : Migration(12, 13) {
                 override fun migrate(db: SupportSQLiteDatabase) {

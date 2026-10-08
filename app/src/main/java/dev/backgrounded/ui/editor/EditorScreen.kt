@@ -461,7 +461,10 @@ private fun FramingEditor(
                             it != ControlSection.SCROLL || key.surface == WallpaperSurface.HOME
                         }.forEach { section ->
                             TextButton(
-                                onClick = { controlSection = section },
+                                onClick = {
+                                    controlSection = section
+                                    if (section != ControlSection.SLIDE) viewModel.clearSlidePreview()
+                                },
                                 colors =
                                     androidx.compose.material3.ButtonDefaults.textButtonColors(
                                         containerColor =
@@ -503,6 +506,7 @@ private fun FramingEditor(
 private enum class ControlSection(val label: String) {
     PLACEMENT("Placement"),
     SCROLL("Scroll"),
+    SLIDE("Slide"),
     EFFECTS("Effects"),
 }
 
@@ -520,6 +524,10 @@ private fun FramingControls(
     onAdjustBackdrop: (Boolean) -> Unit,
     viewModel: EditorViewModel,
 ) {
+    if (section == ControlSection.SLIDE) {
+        SlideControls(framing, surface, viewModel)
+        return
+    }
     if (section == ControlSection.PLACEMENT) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(FitMode.FILL, FitMode.FIT, FitMode.STRETCH).forEach { mode ->

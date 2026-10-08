@@ -44,7 +44,7 @@ object BackupValidation {
             } else {
                 1
             }
-        require(version in 1..8) { "Unsupported configuration version" }
+        require(version in 1..9) { "Unsupported configuration version" }
         require(backup.albums.size <= 2000)
         require(backup.albums.sumOf { it.images.ifEmpty { it.backgrounds }.size.toLong() } <= 20000)
         require(backup.albums.sumOf { it.pairs.size.toLong() } <= 20000)
@@ -65,6 +65,7 @@ object BackupValidation {
             require(album.scheduleType in ScheduleType.entries.map { it.name })
             require(album.slideMode in SlideMode.entries.map { it.name })
             require(album.slideSpeedPxPerSecond.isFinite() && album.slideSpeedPxPerSecond in 0.1f..120f)
+            album.slideSecondsPerScreen?.let { require(it.isFinite() && it in 1f..3600f) }
             album.intervalSeconds?.let { require(it in 1..ScheduleCalculator.MAX_INTERVAL_SECONDS) }
             album.intervalMinutes?.let { require(it > 0 && it.toLong() * 60 <= 360000) }
             require(album.fixedTimes.size <= 1440)
@@ -140,6 +141,12 @@ object BackupValidation {
         require(framing.cropLeft in 0f..1f && framing.cropTop in 0f..1f)
         require(framing.cropWidth > 0f && framing.cropWidth <= 1f)
         require(framing.cropHeight > 0f && framing.cropHeight <= 1f)
+        framing.slideModeOverride?.let { require(it in SlideMode.entries.map { mode -> mode.name }) }
+        framing.slideSecondsPerScreen?.let { require(it.isFinite() && it in 1f..3600f) }
+        require(framing.slideStartFraction.isFinite() && framing.slideEndFraction.isFinite())
+        require(framing.slideStartFraction in 0f..0.95f && framing.slideEndFraction in 0.05f..1f)
+        require(framing.slideEndFraction - framing.slideStartFraction >= 0.0499f)
+        require(framing.slideReservedFraction.isFinite() && framing.slideReservedFraction in 0.05f..0.95f)
         require(framing.scrollAmountPercent in 0..200 && framing.scrollPages in 1..5)
         require(framing.blurIntensity in 0..100 && framing.gyroIntensity in 0..100)
         require(framing.backdropZoom in 0.1f..4f)

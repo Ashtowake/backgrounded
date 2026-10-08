@@ -48,4 +48,9 @@ data class BackgroundFramingEntity(
     @ColumnInfo(defaultValue = "50") val gyroIntensity: Int,
     @ColumnInfo(defaultValue = "0") val mirrorX: Boolean = false,
     @ColumnInfo(defaultValue = "0") val mirrorY: Boolean = false,
+    val slideModeOverride: String? = null,
+    val slideSecondsPerScreen: Float? = null,
+    @ColumnInfo(defaultValue = "0.0") val slideStartFraction: Float = 0f,
+    @ColumnInfo(defaultValue = "1.0") val slideEndFraction: Float = 1f,
+    @ColumnInfo(defaultValue = "0.25") val slideReservedFraction: Float = 0.25f,
 )

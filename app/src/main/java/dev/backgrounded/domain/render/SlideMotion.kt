@@ -1,57 +1,107 @@
 package dev.backgrounded.domain.render
 
+import dev.backgrounded.domain.model.Framing
 import dev.backgrounded.domain.model.SlideMode
+import kotlin.math.abs
 import kotlin.math.hypot
-import kotlin.math.max
-import kotlin.math.min
 
-/** Position of the current image along a repeating, reversing path. Speed is in screen pixels per second. */
+/** One-way motion inside a shared range; every launcher panel retains reserved slide travel. */
 object SlideMotion {
-    data class Position(
-        val offsetX: Float,
-        val offsetY: Float,
-        val zoom: Float,
-        val travelX: Float,
-        val travelY: Float,
+    data class Geometry(val imageWidth: Float, val imageHeight: Float, val width: Int, val height: Int)
+
+    data class Plan(
+        val mode: SlideMode,
+        val durationMillis: Long,
+        val rangeStart: Float,
+        val rangeSpan: Float,
+        val motionShare: Float,
+        val reverseX: Boolean,
+        val reverseY: Boolean,
+        val fractionY: Boolean,
     )
 
-    fun position(
+    data class Position(val fractionX: Float?, val fractionY: Float?, val zoom: Float)
+
+    data class Frame(val position: Position, val resetFrom: Position?, val resetAlpha: Float, val ended: Boolean)
+
+    data class Preview(val mode: SlideMode, val secondsPerScreen: Float, val progress: Float)
+
+    fun plan(
         mode: SlideMode,
-        speedPxPerSecond: Float,
-        elapsedMillis: Long,
-        width: Int,
-        height: Int,
-    ): Position? {
-        if (mode == SlideMode.OFF || width <= 0 || height <= 0) return null
-        val travelX = width * TRAVEL_FRACTION
-        val travelY = height * TRAVEL_FRACTION
-        val pathLength =
+        secondsPerScreen: Float,
+        framing: Framing,
+        geometry: Geometry,
+        scrolling: Boolean,
+    ): Plan? {
+        if (mode == SlideMode.OFF || geometry.width <= 0 || geometry.height <= 0) return null
+        val start = framing.slideStartFraction.coerceIn(0f, 0.95f)
+        val span = framing.slideEndFraction.coerceIn(start + 0.05f, 1f) - start
+        val share = if (scrolling) framing.slideReservedFraction.coerceIn(0.05f, 0.95f) else 1f
+        val x = abs(geometry.imageWidth - geometry.width) / geometry.width
+        val y = abs(geometry.imageHeight - geometry.height) / geometry.height
+        val length =
             when (mode) {
-                SlideMode.OFF -> return null
-                SlideMode.LEFT_TO_RIGHT, SlideMode.RIGHT_TO_LEFT -> travelX
-                SlideMode.DIAGONAL_UP_RIGHT -> hypot(travelX, travelY)
-                SlideMode.ZOOM_IN -> min(width, height) * ZOOM_EDGE_TRAVEL_FRACTION
+                SlideMode.OFF -> 0f
+                SlideMode.LEFT_TO_RIGHT, SlideMode.RIGHT_TO_LEFT -> x * span * share
+                SlideMode.DIAGONAL_UP_RIGHT -> hypot(x * share, y) * span
+                SlideMode.ZOOM_IN -> ZOOM_RANGE / 2f * span
             }
-        val distance = max(0L, elapsedMillis) / 1000.0 * speedPxPerSecond.coerceIn(0.1f, 120f)
-        val phase = (distance % (pathLength * 2)).toFloat()
-        val progress = if (phase <= pathLength) phase / pathLength else 2f - phase / pathLength
-        return when (mode) {
-            SlideMode.OFF -> null
-            SlideMode.LEFT_TO_RIGHT -> Position((progress - 0.5f) * travelX, 0f, 1f, travelX, 0f)
-            SlideMode.RIGHT_TO_LEFT -> Position((0.5f - progress) * travelX, 0f, 1f, travelX, 0f)
-            SlideMode.DIAGONAL_UP_RIGHT ->
-                Position(
-                    (progress - 0.5f) * travelX,
-                    (0.5f - progress) * travelY,
-                    1f,
-                    travelX,
-                    travelY,
-                )
-            SlideMode.ZOOM_IN -> Position(0f, 0f, 1f + ZOOM_SCALE_RANGE * progress, 0f, 0f)
-        }
+        if (length < MIN_TRAVEL) return null
+        val reverse = (mode != SlideMode.RIGHT_TO_LEFT) == (geometry.imageWidth > geometry.width)
+        return Plan(
+            mode,
+            (length * secondsPerScreen.coerceIn(1f, 3600f) * 1000).toLong().coerceAtLeast(100),
+            start,
+            span,
+            share,
+            reverse,
+            geometry.imageHeight < geometry.height,
+            mode == SlideMode.DIAGONAL_UP_RIGHT,
+        )
     }
 
-    private const val TRAVEL_FRACTION = 0.2f
-    private const val ZOOM_EDGE_TRAVEL_FRACTION = 0.1f
-    private const val ZOOM_SCALE_RANGE = 0.2f
+    fun frame(
+        plan: Plan,
+        elapsedMillis: Long,
+        launcherOffset: Float,
+        resetMillis: Int,
+        advanceOnEnd: Boolean,
+    ): Frame {
+        val elapsed = elapsedMillis.coerceAtLeast(0)
+        val reset = resetMillis.coerceIn(100, 3000).toLong()
+        val phase =
+            if (advanceOnEnd) {
+                elapsed.coerceAtMost(plan.durationMillis)
+            } else {
+                elapsed % (plan.durationMillis + reset)
+            }
+        val progress = (phase.toFloat() / plan.durationMillis).coerceIn(0f, 1f)
+        val restarting = !advanceOnEnd && phase >= plan.durationMillis
+        val resetAlpha = if (restarting) (phase - plan.durationMillis).toFloat() / reset else 0f
+        return Frame(
+            position(plan, if (restarting) 0f else progress, launcherOffset),
+            if (restarting) position(plan, 1f, launcherOffset) else null,
+            resetAlpha,
+            elapsed >= plan.durationMillis,
+        )
+    }
+
+    fun position(
+        plan: Plan,
+        progress: Float,
+        launcherOffset: Float,
+    ): Position {
+        if (plan.mode == SlideMode.ZOOM_IN) {
+            return Position(null, null, 1f + ZOOM_RANGE * (plan.rangeStart + plan.rangeSpan * progress))
+        }
+        val movement = if (plan.reverseX) 1f - progress else progress
+        val anchor = launcherOffset.coerceIn(0f, 1f) * (1f - plan.motionShare)
+        val x = plan.rangeStart + plan.rangeSpan * (anchor + plan.motionShare * movement)
+        val yProgress = if (plan.reverseY) 1f - progress else progress
+        val y = if (plan.fractionY) plan.rangeStart + plan.rangeSpan * yProgress else null
+        return Position(x.coerceIn(0f, 1f), y, 1f)
+    }
+
+    private const val ZOOM_RANGE = 0.2f
+    private const val MIN_TRAVEL = 0.0001f
 }

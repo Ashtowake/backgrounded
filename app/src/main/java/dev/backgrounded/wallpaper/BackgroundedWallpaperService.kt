@@ -54,6 +54,8 @@ import dev.backgrounded.domain.usecase.ApplyPreviousBackground
 import dev.backgrounded.domain.usecase.NextAlbum
 import dev.backgrounded.domain.usecase.TogglePause
 import dev.backgrounded.schedule.ChangeScheduler
+import dev.backgrounded.wallpaper.WallpaperMotion.MotionConfig
+import dev.backgrounded.wallpaper.WallpaperMotion.SlideSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -185,13 +187,16 @@ class BackgroundedWallpaperService : WallpaperService() {
         )
         receiverRegistered = true
         serviceScope.launch {
-            changeScheduler.due.collectLatest { expected ->
+            changeScheduler.due.collectLatest { event ->
+                val expected = event.at
                 if (expected == Long.MIN_VALUE || !changeScheduler.hasVisibleEngine()) return@collectLatest
                 val pending = settingsStore.settings.first().pendingUnlock
                 val result =
                     applyNextBackground.execute(
                         if (pending) Trigger.UNLOCK else Trigger.TIMER,
                         expectedScheduleAt = expected,
+                        expectedPairId = event.pairId,
+                        expectedChangedAt = event.changedAt,
                     )
                 if (result != RotationResult.Applied) {
                     val settings = settingsStore.settings.first()
@@ -342,9 +347,15 @@ class BackgroundedWallpaperService : WallpaperService() {
                     }
                     drawNow()
                     lastFrameNanos = nanos
-                    val moving = layer?.slide?.mode?.let { it != SlideMode.OFF } == true
+                    val moving = layer?.slide?.plan != null
                     if (previousLayer != null || moving) {
-                        scheduleFrame(if (previousLayer != null) 0L else slideFrameIntervalNanos())
+                        scheduleFrame(
+                            if (previousLayer != null || layer?.let { motionFor(it, now)?.resetFrom != null } == true) {
+                                0L
+                            } else {
+                                slideFrameIntervalNanos()
+                            },
+                        )
                     }
                 }
             }
@@ -388,7 +399,8 @@ class BackgroundedWallpaperService : WallpaperService() {
         private var previousLayer: Layer? = null
         private var layerKey: LayerKey? = null
         private var fade = 1f
-        private var lastMotionKey: Triple<Int, Int, Int>? = null
+        private var lastMotionKey: List<Int>? = null
+        private var requestedSlideEnd: Pair<Long?, Long>? = null
         private var lastTranslation = -1
         private var lastFadeStep = -1
         private var lastGyroKeyX = 0
@@ -433,6 +445,7 @@ class BackgroundedWallpaperService : WallpaperService() {
         }
 
         fun onSettingsChanged() {
+            if (settingsCache.rotationPaused) requestedSlideEnd = null
             updateSlideTicker()
             applyTouchMode()
             updateGyroSubscription()
@@ -453,6 +466,7 @@ class BackgroundedWallpaperService : WallpaperService() {
         }
 
         fun invalidate() {
+            requestedSlideEnd = null
             generation++
             dirty = true
             if (visible) loadIfNeeded()
@@ -505,6 +519,7 @@ class BackgroundedWallpaperService : WallpaperService() {
             if (!isPreview) changeScheduler.visible(this, visible)
             if (!isPreview) folderDiscovery.visible(this, visible)
             if (visible) {
+                requestedSlideEnd = null
                 lastTranslation = -1
                 lastMotionKey = null
                 draw()
@@ -631,14 +646,23 @@ class BackgroundedWallpaperService : WallpaperService() {
                                 target, surface, width, height,
                             )
                         val slideMode =
-                            if (album?.scheduleType == ScheduleType.INTERVAL) album.slideMode else SlideMode.OFF
-                        val speed = album?.slideSpeedPxPerSecond ?: DEFAULT_SLIDE_SPEED
+                            if (album?.scheduleType == ScheduleType.INTERVAL) {
+                                framing.slideModeOverride?.let(SlideMode::from) ?: album.slideMode
+                            } else {
+                                SlideMode.OFF
+                            }
+                        val motionConfig =
+                            MotionConfig(
+                                slideMode, framing.slideSecondsPerScreen ?: album?.slideSecondsPerScreen ?: 108f,
+                                album?.slideAdvanceOnEnd == true, wallpaper.pairId, wallpaper.changedAt,
+                                album?.crossfadeDurationMs ?: 800,
+                            )
                         val duration = album?.crossfadeDurationMs ?: 800
                         if (requestGeneration != generation || !alive || !visible) return@launch
                         if (key == layerKey) {
                             diagnostics.count(settingsCache.debugDiagnostics, "layer_reused")
                             layer?.apply {
-                                slide = slide.copy(mode = slideMode, speedPxPerSecond = speed)
+                                slide = prepareSlide(this.rotated, framing, scrolls, width, height, motionConfig, slide)
                                 crossfadeDurationMs = duration
                             }
                             if (album?.crossfadeEnabled == false) finishFade()
@@ -682,7 +706,8 @@ class BackgroundedWallpaperService : WallpaperService() {
                         val next =
                             Layer(
                                 requireNotNull(source), requireNotNull(rotated), framing, scroll, scrolls, dim,
-                                SlideSettings(slideMode, speed, SystemClock.elapsedRealtime()), backdrop,
+                                prepareSlide(requireNotNull(rotated), framing, scrolls, width, height, motionConfig),
+                                backdrop,
                             )
                         next.crossfadeDurationMs = duration
                         val old = layer
@@ -771,12 +796,14 @@ class BackgroundedWallpaperService : WallpaperService() {
             if (current == null || !visible) return
             val now = SystemClock.elapsedRealtime()
             val motion = motionFor(current, now)
+            if (motion?.ended == true) requestSlideEnd(current)
             val motionKey =
                 motion?.let {
-                    Triple(
-                        (it.offsetX * 2f).roundToInt(),
-                        (it.offsetY * 2f).roundToInt(),
-                        (it.zoom * 1000f).roundToInt(),
+                    listOf(
+                        ((it.position.fractionX ?: -1f) * surfaceWidth * 2f).roundToInt(),
+                        ((it.position.fractionY ?: -1f) * surfaceHeight * 2f).roundToInt(),
+                        (it.position.zoom * 1000f).roundToInt(),
+                        (it.resetAlpha * 255f).roundToInt(),
                     )
                 }
             val translation = ScrollGeometry.translationPixels(current.scroll, xOffset, current.scrolls)
@@ -807,10 +834,10 @@ class BackgroundedWallpaperService : WallpaperService() {
             try {
                 val previous = previousLayer
                 if (previous != null && fade < 1f) {
-                    drawLayer(canvas, previous, 1f, motionFor(previous, now))
-                    drawLayer(canvas, current, fade, motion)
+                    drawMotionLayer(canvas, previous, 1f, motionFor(previous, now))
+                    drawMotionLayer(canvas, current, fade, motion)
                 } else {
-                    drawLayer(canvas, current, 1f, motion)
+                    drawMotionLayer(canvas, current, 1f, motion)
                 }
             } finally {
                 if (hardwareCanvas != null) {
@@ -828,24 +855,56 @@ class BackgroundedWallpaperService : WallpaperService() {
             lastFadeStep = -1
         }
 
+        private fun prepareSlide(
+            bitmap: Bitmap,
+            framing: Framing,
+            scrolls: Boolean,
+            width: Int,
+            height: Int,
+            config: MotionConfig,
+            previous: SlideSettings? = null,
+        ): SlideSettings =
+            WallpaperMotion.prepare(
+                bitmap,
+                framing,
+                scrolls,
+                BackgroundRenderer.Viewport(width, height),
+                config,
+                previous,
+                xOffset,
+            )
+
         private fun motionFor(
             layer: Layer,
             now: Long,
-        ): SlideMotion.Position? =
-            SlideMotion.position(
-                mode = layer.slide.mode,
-                speedPxPerSecond = layer.slide.speedPxPerSecond,
-                elapsedMillis = now - layer.slide.startedAtMillis,
-                width = surfaceWidth,
-                height = surfaceHeight,
-            )
+        ): SlideMotion.Frame? = WallpaperMotion.frame(layer.slide, now, xOffset, settingsCache.rotationPaused)
 
-        private fun slideFrameIntervalNanos(): Long =
-            (500_000_000.0 / (layer?.slide?.speedPxPerSecond ?: DEFAULT_SLIDE_SPEED)).toLong()
+        private fun requestSlideEnd(current: Layer) {
+            val config = current.slide.config
+            if (!config.advanceOnEnd || settingsCache.rotationPaused || isPreview || previousLayer != null) return
+            val key = config.pairId to config.changedAt
+            if (requestedSlideEnd == key) return
+            requestedSlideEnd = key
+            engineScope.launch { changeScheduler.motionEnded(config.pairId, config.changedAt) }
+        }
+
+        private fun slideFrameIntervalNanos(): Long {
+            val pixelsPerSecond = surfaceWidth / (layer?.slide?.config?.secondsPerScreen ?: 108f)
+            return (500_000_000.0 / pixelsPerSecond.coerceAtLeast(0.1f)).toLong()
                 .coerceIn(1_000_000_000L / settingsCache.animationFps, 1_000_000_000L)
+        }
+
+        private fun drawMotionLayer(
+            canvas: Canvas,
+            layer: Layer,
+            alpha: Float,
+            motion: SlideMotion.Frame?,
+        ) = WallpaperMotion.draw(canvas, surfaceWidth, surfaceHeight, alpha, motion) { opacity, position ->
+            drawLayer(canvas, layer, opacity, position)
+        }
 
         private fun updateSlideTicker() {
-            if (visible && layer?.slide?.mode?.let { it != SlideMode.OFF } == true) draw()
+            if (visible && layer?.slide?.plan != null) draw()
         }
 
         private fun drawLayer(
@@ -934,12 +993,6 @@ class BackgroundedWallpaperService : WallpaperService() {
         val surface: WallpaperSurface,
         val width: Int,
         val height: Int,
-    )
-
-    private data class SlideSettings(
-        val mode: SlideMode,
-        val speedPxPerSecond: Float,
-        val startedAtMillis: Long,
     )
 
     private companion object {
