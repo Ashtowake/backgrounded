@@ -14,7 +14,9 @@ License: GPL-3.0-or-later.
 - Home-screen scrolling and gyroscope parallax.
 - Ordered or shuffled rotation, timed intervals, fixed times, and unlock triggers.
 - Per-album crossfade duration and continuous slide or zoom animation with per-image speed overrides.
-- In-app photo picker with drag selection and up to 100 images per selection; system picker remains available.
+- In-app photo picker with drag selection, pinch-resizable previews, and up to 100 images per selection.
+- Set pair home/lock images from existing album images, including hidden images, or add a new photo.
+- Explicit choice to move a new hidden-album photo's original or leave it visible; system picker remains available.
 - Album rotation toggle, pair reordering, and copying pairs between albums.
 - One-time folder import and linked folders with configurable discovery intervals.
 - Fixed home or lock images selected from the phone.

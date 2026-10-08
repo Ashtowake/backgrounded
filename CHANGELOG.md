@@ -1,5 +1,10 @@
 # Unreleased
 
+- Select existing album images for pair home/lock slots, including hidden and encrypted images.
+- Add new slot images through the app picker and explicitly choose whether to move their originals.
+- Preserve replaced images and their recovery metadata, including retained images in configuration exports.
+- Add pinch resizing, half-size selection indicators, rounded thumbnails, and filename overlays to image pickers.
+
 - Reserve slide travel within the scroll range on every home page, including the last page.
 - Use resolution-independent album slide speeds with per-composition speed and direction overrides.
 - Treat the interval as the maximum display duration; optionally advance at the slide endpoint or crossfade to its start.

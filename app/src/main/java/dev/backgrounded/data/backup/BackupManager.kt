@@ -345,13 +345,8 @@ class BackupManager
 
         private suspend fun AlbumEntity.toBackup(): AlbumBackup {
             val pairs = database.pairDao().listForAlbum(id)
-            val fixedIds = listOfNotNull(fixedHomeAssetId, fixedLockAssetId)
-            val assetIds =
-                (pairs.flatMap { listOf(it.homeBackgroundId, it.lockBackgroundId) } + fixedIds)
-                    .distinct()
-            val assets =
-                assetIds.mapNotNull { database.backgroundDao().get(it) }
-                    .sortedWith(compareBy({ it.sortIndex }, { it.id }))
+            val assets = database.backgroundDao().listForAlbum(id)
+            val assetIds = assets.map { it.id }
             val framings = database.framingDao().listForBackgrounds(assetIds).groupBy { it.backgroundId }
             val assetIndex = assets.withIndex().associate { (index, asset) -> asset.id to index }
             val pairIndex = pairs.withIndex().associate { (index, pair) -> pair.id to index }

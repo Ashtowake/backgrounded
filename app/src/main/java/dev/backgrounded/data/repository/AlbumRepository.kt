@@ -330,33 +330,41 @@ class AlbumRepository
             image: Background,
         ): Long = insertAsset(albumId, image)
 
-        /** Replaces one slot of a pair with a newly inserted image asset. */
+        /** Keep the previous image in the album, including its encryption and restoration records. */
         suspend fun setPairImage(
             pairId: Long,
             surface: WallpaperSurface,
             image: Background,
-        ): Boolean {
-            val pair = db.pairDao().get(pairId) ?: return false
-            val oldAssetId =
-                when (surface) {
-                    WallpaperSurface.HOME -> pair.homeBackgroundId
-                    WallpaperSurface.LOCK -> pair.lockBackgroundId
-                }
-            if (db.managedSourceDao().get(oldAssetId) != null ||
-                db.hardeningDao().operationsForAsset(oldAssetId) > 0
-            ) {
-                return false
+        ): Boolean =
+            db.withTransaction {
+                val pair = db.pairDao().get(pairId) ?: return@withTransaction false
+                val assetId = insertAsset(pair.albumId, image)
+                db.pairDao().update(
+                    when (surface) {
+                        WallpaperSurface.HOME -> pair.copy(homeBackgroundId = assetId)
+                        WallpaperSurface.LOCK -> pair.copy(lockBackgroundId = assetId)
+                    },
+                )
+                true
             }
-            val assetId = insertAsset(pair.albumId, image)
-            db.pairDao().update(
-                when (surface) {
-                    WallpaperSurface.HOME -> pair.copy(homeBackgroundId = assetId)
-                    WallpaperSurface.LOCK -> pair.copy(lockBackgroundId = assetId)
-                },
-            )
-            deleteAssetIfUnreferenced(oldAssetId)
-            return true
-        }
+
+        suspend fun setPairExistingImage(
+            pairId: Long,
+            surface: WallpaperSurface,
+            assetId: Long,
+        ): Boolean =
+            db.withTransaction {
+                val pair = db.pairDao().get(pairId) ?: return@withTransaction false
+                val asset = db.backgroundDao().get(assetId) ?: return@withTransaction false
+                if (asset.albumId != pair.albumId) return@withTransaction false
+                db.pairDao().update(
+                    when (surface) {
+                        WallpaperSurface.HOME -> pair.copy(homeBackgroundId = assetId)
+                        WallpaperSurface.LOCK -> pair.copy(lockBackgroundId = assetId)
+                    },
+                )
+                true
+            }
 
         suspend fun updateAsset(background: Background) {
             db.backgroundDao().update(background.toEntity())

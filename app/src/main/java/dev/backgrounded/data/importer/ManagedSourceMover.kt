@@ -111,6 +111,24 @@ class ManagedSourceMover
                 matching.size == 1 && moveFile(assetId, matching.single())
             }
 
+        suspend fun moveAssetFromFolder(
+            assetId: Long,
+            treeUri: Uri,
+        ): Boolean =
+            withContext(Dispatchers.IO) {
+                if (!isLocalFolder(treeUri) || !folders.hasWrite(treeUri)) return@withContext false
+                val expected = db.backgroundDao().get(assetId)?.sha256 ?: return@withContext false
+                var matching: Uri? = null
+                var matches = 0
+                SafFolders.forEachImage(context, treeUri) { document ->
+                    if (context.contentResolver.openInputStream(document.uri)?.use(::sha256) == expected) {
+                        matching = document.uri
+                        matches++
+                    }
+                }
+                matches == 1 && move(assetId, treeUri, requireNotNull(matching))
+            }
+
         private data class LocalImage(val file: File, val uri: Uri)
 
         @Suppress("LoopWithTooManyJumpStatements")

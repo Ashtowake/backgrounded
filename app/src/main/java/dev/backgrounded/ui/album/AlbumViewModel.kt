@@ -61,6 +61,7 @@ class AlbumViewModel
         private val managedFolderStore: ManagedFolderStore,
         private val managedSourceMover: ManagedSourceMover,
         private val encryptedImages: EncryptedImageStore,
+        private val slotImageUpdater: SlotImageUpdater,
     ) : ViewModel() {
         private val albumId: Long = savedStateHandle.toRoute<AlbumRoute>().albumId
 
@@ -74,6 +75,10 @@ class AlbumViewModel
 
         val pairs: StateFlow<List<BackgroundPair>> =
             albumRepository.observeResolvedPairs(albumId)
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+        val images: StateFlow<List<Background>> =
+            albumRepository.observeAssets(albumId)
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
         private val mutableMessage = MutableStateFlow<Message?>(null)
@@ -177,6 +182,14 @@ class AlbumViewModel
             target: DisplayTarget,
             aspect: Float,
         ): StateFlow<Bitmap?> = previewCache.observe(background, surface, target, aspect)
+
+        fun pickerPreview(
+            background: Background,
+            surface: WallpaperSurface,
+            target: DisplayTarget,
+            aspect: Float,
+            height: Int,
+        ): StateFlow<Bitmap?> = previewCache.observe(background, surface, target, aspect, height)
 
         fun addImages(uris: List<Uri>) {
             if (uris.isEmpty()) return
@@ -344,21 +357,81 @@ class AlbumViewModel
             }
         }
 
+        fun selectNewSlotImage(
+            pairId: Long,
+            surface: WallpaperSurface,
+            uri: Uri,
+            onResolved: (Boolean) -> Unit,
+        ) = slotOperation {
+            if (albumRepository.getPair(pairId)?.albumId != albumId) {
+                mutableFileError.value = "Wallpaper pair is no longer available"
+                return@slotOperation
+            }
+            val existing = slotImageUpdater.existingImage(albumId, uri)
+            when {
+                existing != null -> {
+                    assignSlotImage(pairId, surface, existing)
+                    onResolved(false)
+                }
+                albumRepository.getAlbum(albumId)?.isHidden == true -> onResolved(true)
+                else -> {
+                    updateSlotImage(pairId, surface, uri, false, null)
+                    onResolved(false)
+                }
+            }
+        }
+
+        fun setSlotExistingImage(
+            pairId: Long,
+            surface: WallpaperSurface,
+            assetId: Long,
+        ) = slotOperation {
+            if (albumRepository.getPair(pairId)?.albumId != albumId) {
+                mutableFileError.value = "Wallpaper pair is no longer available"
+            } else {
+                assignSlotImage(pairId, surface, assetId)
+            }
+        }
+
+        private suspend fun assignSlotImage(
+            pairId: Long,
+            surface: WallpaperSurface,
+            assetId: Long,
+        ) {
+            if (!albumRepository.setPairExistingImage(pairId, surface, assetId)) {
+                mutableFileError.value = "Image or wallpaper pair is no longer available"
+            }
+        }
+
         fun setSlotImage(
             pairId: Long,
             surface: WallpaperSurface,
             uri: Uri,
+            moveOriginal: Boolean = false,
+            sourceFolder: Uri? = null,
+        ) = slotOperation { updateSlotImage(pairId, surface, uri, moveOriginal, sourceFolder) }
+
+        private suspend fun updateSlotImage(
+            pairId: Long,
+            surface: WallpaperSurface,
+            uri: Uri,
+            moveOriginal: Boolean,
+            sourceFolder: Uri?,
         ) {
+            val error = slotImageUpdater.update(albumId, pairId, surface, uri, moveOriginal, sourceFolder)
+            if (error == null) thumbnailCache.evictAll() else mutableFileError.value = error
+        }
+
+        @Suppress("TooGenericExceptionCaught") // Provider failures must leave the pair and safe image copies intact.
+        private fun slotOperation(operation: suspend () -> Unit) {
             viewModelScope.launch {
-                val dimDefault = settingsStore.settings.first().lockDimDefault
-                val imported = imageImporter.import(uri) ?: return@launch
-                if (!albumRepository.setPairImage(pairId, surface, imported.toAsset(dimDefault))) {
-                    albumRepository.discardUnreferencedImport(imported.filePath)
-                    mutableFileError.value = "Restore the moved source before replacing this image"
-                    return@launch
+                try {
+                    operation()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    mutableFileError.value = "Could not set image: ${failure.message ?: "File unavailable"}"
                 }
-                encryptSlotIfNeeded(pairId, surface)
-                thumbnailCache.evictAll()
             }
         }
 

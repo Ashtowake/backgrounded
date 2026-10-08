@@ -121,6 +121,21 @@ class ImageImporter
                 importStream(input, displayName(uri) ?: "image.${extensionFor(context.contentResolver.getType(uri))}")
             }
 
+        suspend fun contentHash(uri: Uri): String? =
+            withContext(Dispatchers.IO) {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        digest.update(buffer, 0, read)
+                    }
+                    digest.digest().toHex()
+                }
+            }
+
         suspend fun link(uri: Uri): LinkedImage? =
             withContext(Dispatchers.IO) {
                 runCatching {

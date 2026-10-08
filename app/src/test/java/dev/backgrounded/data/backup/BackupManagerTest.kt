@@ -147,6 +147,22 @@ class BackupManagerTest {
             }
         }
 
+    @Test fun `configuration round trip retains album images not currently used by pairs`() =
+        runBlocking {
+            withFixture { _, manager, _, repository ->
+                val album = repository.createAlbum("Saved images")
+                repository.addPair(album, background(album))
+                repository.addStandaloneAsset(
+                    album,
+                    background(album).copy(displayName = "retained.png", sha256 = "b".repeat(64)),
+                )
+                assertTrue(manager.importJson(manager.exportJson()))
+                val restored = repository.observeAlbums().first().single()
+                assertEquals(2, repository.observeAssets(restored.id).first().size)
+                assertEquals(1, repository.pairsFor(restored.id).size)
+            }
+        }
+
     private suspend fun withFixture(
         block: suspend (BackgroundedDatabase, BackupManager, ImageRecovery, AlbumRepository) -> Unit,
     ) {

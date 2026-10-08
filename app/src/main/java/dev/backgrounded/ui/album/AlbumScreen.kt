@@ -102,6 +102,7 @@ fun AlbumScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var menuOpen by remember { mutableStateOf(false) }
     var slotRequest by remember { mutableStateOf<SlotRequest?>(null) }
+    var pendingSlotRequest by remember { mutableStateOf<SlotRequest?>(null) }
     val gridState = rememberLazyGridState()
     val dragScope = rememberCoroutineScope()
     var draggingId by remember { mutableStateOf<Long?>(null) }
@@ -124,6 +125,7 @@ fun AlbumScreen(
     var showPhotoPicker by remember { mutableStateOf(false) }
 
     val acceptImages: (List<Uri>) -> Unit = { uris ->
+        pendingSlotRequest = null
         if (uris.isNotEmpty() && album?.isHidden == true && hideSourcesEnabled) {
             pendingSelectedUris = uris
             showSourceChoice = true
@@ -131,20 +133,59 @@ fun AlbumScreen(
             viewModel.addImages(uris)
         }
     }
+    val acceptSlotImage: (SlotRequest, Uri) -> Unit = { request, uri ->
+        viewModel.selectNewSlotImage(request.pairId, request.surface, uri) { needsChoice ->
+            if (pendingSlotRequest == request) {
+                if (needsChoice) {
+                    pendingSelectedUris = listOf(uri)
+                    showSourceChoice = true
+                } else {
+                    pendingSlotRequest = null
+                }
+            }
+        }
+    }
     val imagePicker =
         rememberLauncherForActivityResult(
             ActivityResultContracts.PickMultipleVisualMedia(MAX_PICK_COUNT),
             acceptImages,
         )
+    val slotPicker =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.PickVisualMedia(),
+        ) { uri ->
+            val request = pendingSlotRequest
+            if (uri != null && request != null) {
+                acceptSlotImage(request, uri)
+            } else {
+                pendingSlotRequest = null
+            }
+        }
+
     if (showPhotoPicker) {
         dev.backgrounded.ui.photopicker.PhotoPickerDialog(
-            maximum = MAX_PICK_COUNT,
+            maximum = if (pendingSlotRequest == null) MAX_PICK_COUNT else 1,
+            title =
+                pendingSlotRequest?.let {
+                    if (it.surface == WallpaperSurface.HOME) "Set home image" else "Set lock image"
+                } ?: "Add images",
             onDismiss = { showPhotoPicker = false },
             onSystemPicker = {
                 showPhotoPicker = false
-                imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                if (pendingSlotRequest != null) {
+                    slotPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                } else {
+                    imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
             },
-            onSelected = acceptImages,
+            onSelected = { uris ->
+                val slot = pendingSlotRequest
+                if (slot == null) {
+                    acceptImages(uris)
+                } else {
+                    uris.firstOrNull()?.let { acceptSlotImage(slot, it) }
+                }
+            },
         )
     }
 
@@ -164,23 +205,22 @@ fun AlbumScreen(
                         viewModel.importFolder(uri)
                     }
                     FolderAction.LINK -> viewModel.linkFolder(uri)
-                    FolderAction.MOVE -> viewModel.moveSelectedFromFolder(pendingSelectedUris, uri)
+                    FolderAction.MOVE -> {
+                        val slot = pendingSlotRequest
+                        if (slot != null) {
+                            pendingSelectedUris.firstOrNull()?.let {
+                                viewModel.setSlotImage(slot.pairId, slot.surface, it, true, uri)
+                            }
+                        } else {
+                            viewModel.moveSelectedFromFolder(pendingSelectedUris, uri)
+                        }
+                    }
                     null -> Unit
                 }
             }
             folderAction = null
             pendingSelectedUris = emptyList()
-        }
-
-    val slotPicker =
-        rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.PickVisualMedia(),
-        ) { uri ->
-            val request = slotRequest
-            slotRequest = null
-            if (uri != null && request != null) {
-                viewModel.setSlotImage(request.pairId, request.surface, uri)
-            }
+            pendingSlotRequest = null
         }
 
     LaunchedEffect(message) {
@@ -221,6 +261,7 @@ fun AlbumScreen(
                         modifier = Modifier.semantics { contentDescription = "Import or link folder" },
                     ) { FolderIcon() }
                     IconButton(onClick = {
+                        pendingSlotRequest = null
                         showPhotoPicker = true
                     }) { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_images)) }
                     IconButton(onClick = onOpenSettings) {
@@ -328,8 +369,14 @@ fun AlbumScreen(
                             onOpen = { onEditPair(pair.id) },
                             onApply = { viewModel.applyNow(pair.id) },
                             onSetCover = { viewModel.setCover(pair.id) },
-                            onSetHomeImage = { slotRequest = SlotRequest(pair.id, WallpaperSurface.HOME) },
-                            onSetLockImage = { slotRequest = SlotRequest(pair.id, WallpaperSurface.LOCK) },
+                            onSetHomeImage = {
+                                pendingSlotRequest = null
+                                slotRequest = SlotRequest(pair.id, WallpaperSurface.HOME)
+                            },
+                            onSetLockImage = {
+                                pendingSlotRequest = null
+                                slotRequest = SlotRequest(pair.id, WallpaperSurface.LOCK)
+                            },
                             onDelete = { viewModel.deletePair(pair.id) },
                         )
                     }
@@ -340,11 +387,20 @@ fun AlbumScreen(
 
     val request = slotRequest
     if (request != null) {
-        LaunchedEffect(request) {
-            slotPicker.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-            )
-        }
+        PairImagePicker(
+            surface = request.surface,
+            viewModel = viewModel,
+            onSelect = { assetId ->
+                slotRequest = null
+                viewModel.setSlotExistingImage(request.pairId, request.surface, assetId)
+            },
+            onAddNew = {
+                slotRequest = null
+                pendingSlotRequest = request
+                showPhotoPicker = true
+            },
+            onDismiss = { slotRequest = null },
+        )
     }
     if (showFolderChoices) {
         AlertDialog(
@@ -406,6 +462,7 @@ fun AlbumScreen(
             onDismissRequest = {
                 showSourceChoice = false
                 pendingSelectedUris = emptyList()
+                pendingSlotRequest = null
             },
             title = { Text("Hide source photos") },
             text = {
@@ -419,7 +476,15 @@ fun AlbumScreen(
                     if (Environment.isExternalStorageManager()) {
                         TextButton(onClick = {
                             showSourceChoice = false
-                            viewModel.moveSelectedWithFullAccess(pendingSelectedUris)
+                            val slot = pendingSlotRequest
+                            if (slot == null) {
+                                viewModel.moveSelectedWithFullAccess(pendingSelectedUris)
+                            } else {
+                                pendingSelectedUris.firstOrNull()?.let {
+                                    viewModel.setSlotImage(slot.pairId, slot.surface, it, moveOriginal = true)
+                                }
+                            }
+                            pendingSlotRequest = null
                             pendingSelectedUris = emptyList()
                         }) { Text("Use full access and move") }
                     }
@@ -433,7 +498,15 @@ fun AlbumScreen(
             dismissButton = {
                 TextButton(onClick = {
                     showSourceChoice = false
-                    viewModel.addImages(pendingSelectedUris)
+                    val slot = pendingSlotRequest
+                    if (slot == null) {
+                        viewModel.addImages(pendingSelectedUris)
+                    } else {
+                        pendingSelectedUris.firstOrNull()?.let {
+                            viewModel.setSlotImage(slot.pairId, slot.surface, it)
+                        }
+                    }
+                    pendingSlotRequest = null
                     pendingSelectedUris = emptyList()
                 }) { Text("Keep original visible") }
             },
