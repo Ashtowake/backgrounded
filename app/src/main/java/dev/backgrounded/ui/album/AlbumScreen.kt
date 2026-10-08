@@ -121,18 +121,32 @@ fun AlbumScreen(
     var pendingSelectedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var showSourceChoice by remember { mutableStateOf(false) }
     var showExistingPairs by remember { mutableStateOf(false) }
+    var showPhotoPicker by remember { mutableStateOf(false) }
 
+    val acceptImages: (List<Uri>) -> Unit = { uris ->
+        if (uris.isNotEmpty() && album?.isHidden == true && hideSourcesEnabled) {
+            pendingSelectedUris = uris
+            showSourceChoice = true
+        } else {
+            viewModel.addImages(uris)
+        }
+    }
     val imagePicker =
         rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.PickMultipleVisualMedia(MAX_PICK_COUNT),
-        ) { uris ->
-            if (uris.isNotEmpty() && album?.isHidden == true && hideSourcesEnabled) {
-                pendingSelectedUris = uris
-                showSourceChoice = true
-            } else {
-                viewModel.addImages(uris)
-            }
-        }
+            ActivityResultContracts.PickMultipleVisualMedia(MAX_PICK_COUNT),
+            acceptImages,
+        )
+    if (showPhotoPicker) {
+        dev.backgrounded.ui.photopicker.PhotoPickerDialog(
+            maximum = MAX_PICK_COUNT,
+            onDismiss = { showPhotoPicker = false },
+            onSystemPicker = {
+                showPhotoPicker = false
+                imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onSelected = acceptImages,
+        )
+    }
 
     val folderPicker =
         rememberLauncherForActivityResult(
@@ -207,7 +221,7 @@ fun AlbumScreen(
                         modifier = Modifier.semantics { contentDescription = "Import or link folder" },
                     ) { FolderIcon() }
                     IconButton(onClick = {
-                        imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        showPhotoPicker = true
                     }) { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_images)) }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.album_settings))
@@ -583,6 +597,6 @@ private data class SlotRequest(
     val surface: WallpaperSurface,
 )
 
-private const val MAX_PICK_COUNT = 50
+private const val MAX_PICK_COUNT = 100
 private const val DRAG_EDGE_PX = 120f
 private const val DRAG_SCROLL_PX = 35f

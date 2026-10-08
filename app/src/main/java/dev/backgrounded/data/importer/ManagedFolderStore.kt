@@ -48,6 +48,19 @@ class ManagedFolderStore
             changes.tryEmit(Unit)
         }
 
+        fun grantRead(uri: Uri): Boolean {
+            if (runCatching {
+                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }.isFailure
+            ) {
+                return false
+            }
+            mutableFolders.value = mutableFolders.value + uri.toString()
+            persist()
+            changes.tryEmit(Unit)
+            return true
+        }
+
         fun hasWrite(uri: Uri): Boolean =
             context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
 
