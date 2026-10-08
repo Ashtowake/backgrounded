@@ -11,6 +11,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.backgrounded.core.display.DisplayRepository
 import dev.backgrounded.core.image.ComposedPreviewCache
+import dev.backgrounded.core.image.PairSetupClipboard
 import dev.backgrounded.core.image.ThumbnailCache
 import dev.backgrounded.core.security.EncryptedImageStore
 import dev.backgrounded.data.datastore.SettingsStore
@@ -27,9 +28,7 @@ import dev.backgrounded.domain.model.Background
 import dev.backgrounded.domain.model.BackgroundPair
 import dev.backgrounded.domain.model.DisplayTarget
 import dev.backgrounded.domain.model.SourceType
-import dev.backgrounded.domain.model.Trigger
 import dev.backgrounded.domain.model.WallpaperSurface
-import dev.backgrounded.domain.usecase.ApplyPair
 import dev.backgrounded.ui.nav.AlbumRoute
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -56,7 +55,7 @@ class AlbumViewModel
         private val previewCache: ComposedPreviewCache,
         private val displayRepository: DisplayRepository,
         private val settingsStore: SettingsStore,
-        private val applyPair: ApplyPair,
+        private val setupClipboard: PairSetupClipboard,
         private val linkedFolderScanner: LinkedFolderScanner,
         private val managedFolderStore: ManagedFolderStore,
         private val managedSourceMover: ManagedSourceMover,
@@ -64,6 +63,8 @@ class AlbumViewModel
         private val slotImageUpdater: SlotImageUpdater,
     ) : ViewModel() {
         private val albumId: Long = savedStateHandle.toRoute<AlbumRoute>().albumId
+
+        val copiedSetup = setupClipboard.setup
 
         val album: StateFlow<Album?> =
             albumRepository.observeAlbum(albumId)
@@ -461,8 +462,24 @@ class AlbumViewModel
             encryptedImages.encryptAsset(if (surface == WallpaperSurface.HOME) pair.home.id else pair.lock.id)
         }
 
-        fun applyNow(pairId: Long) {
-            viewModelScope.launch { applyPair(pairId, Trigger.MANUAL) }
+        fun copySetup(pairId: Long) {
+            viewModelScope.launch {
+                val pair = albumRepository.resolvedPair(pairId)
+                if (pair == null || pair.albumId != albumId) {
+                    mutableFileError.value = "Image pair unavailable"
+                } else {
+                    setupClipboard.copy(pair)
+                }
+            }
+        }
+
+        fun pasteSetup(pairId: Long) {
+            val setup = setupClipboard.setup.value ?: return
+            viewModelScope.launch {
+                if (!albumRepository.pastePairSetup(pairId, albumId, setup)) {
+                    mutableFileError.value = "Could not paste setup"
+                }
+            }
         }
 
         fun setCover(pairId: Long) {

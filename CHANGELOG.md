@@ -1,5 +1,8 @@
 # Unreleased
 
+- Replace the pair menu's Change now action with Copy setup and Paste setup; paste is disabled until a setup is copied.
+- Copy all four image compositions and lock dimming without changing the destination's images.
+
 - Prepare hidden-album previews after unlock and retain encrypted session thumbnails for widget and picker reuse.
 - Decode each source once when warming its Home/Lock compositions for the known displays.
 - Document the planned explicitly unlocked/locked vault model.

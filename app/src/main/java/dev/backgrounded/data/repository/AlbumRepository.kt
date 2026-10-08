@@ -12,6 +12,7 @@ import dev.backgrounded.data.importer.ImageStore
 import dev.backgrounded.domain.model.Album
 import dev.backgrounded.domain.model.Background
 import dev.backgrounded.domain.model.BackgroundPair
+import dev.backgrounded.domain.model.PairSetup
 import dev.backgrounded.domain.model.RotationOrder
 import dev.backgrounded.domain.model.ScheduleType
 import dev.backgrounded.domain.model.UnlockPolicy
@@ -370,6 +371,18 @@ class AlbumRepository
             db.backgroundDao().update(background.toEntity())
             db.framingDao().upsertAll(background.framingEntities())
         }
+
+        suspend fun pastePairSetup(
+            pairId: Long,
+            albumId: Long,
+            setup: PairSetup,
+        ): Boolean =
+            db.withTransaction {
+                val pair = resolvedPair(pairId) ?: return@withTransaction false
+                if (pair.albumId != albumId) return@withTransaction false
+                setup.applyTo(pair).forEach { updateAsset(it) }
+                true
+            }
 
         suspend fun findAssetByHash(sha256: String): Background? {
             val entity = db.backgroundDao().findByHash(sha256) ?: return null

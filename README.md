@@ -18,6 +18,7 @@ License: GPL-3.0-or-later.
 - Set pair home/lock images from existing album images, including hidden images, or add a new photo.
 - Explicit choice to move a new hidden-album photo's original or leave it visible; system picker remains available.
 - Album rotation toggle, pair reordering, and copying pairs between albums.
+- Copy and paste pair setups, including all four Home/Lock display compositions and lock dimming.
 - One-time folder import and linked folders with configurable discovery intervals.
 - Fixed home or lock images selected from the phone.
 - Hidden albums with biometric, device credential, or custom PIN authentication.

@@ -92,6 +92,7 @@ fun AlbumScreen(
     val message by viewModel.message.collectAsStateWithLifecycle()
     val fileError by viewModel.fileError.collectAsStateWithLifecycle()
     val pairSources by viewModel.pairSources.collectAsStateWithLifecycle()
+    val copiedSetup by viewModel.copiedSetup.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
 
@@ -367,7 +368,9 @@ fun AlbumScreen(
                             viewModel = viewModel,
                             isCover = pair.id == album?.coverPairId,
                             onOpen = { onEditPair(pair.id) },
-                            onApply = { viewModel.applyNow(pair.id) },
+                            canPaste = copiedSetup != null,
+                            onCopySetup = { viewModel.copySetup(pair.id) },
+                            onPasteSetup = { viewModel.pasteSetup(pair.id) },
                             onSetCover = { viewModel.setCover(pair.id) },
                             onSetHomeImage = {
                                 pendingSlotRequest = null
@@ -570,7 +573,9 @@ private fun PairCell(
     viewModel: AlbumViewModel,
     isCover: Boolean,
     onOpen: () -> Unit,
-    onApply: () -> Unit,
+    canPaste: Boolean,
+    onCopySetup: () -> Unit,
+    onPasteSetup: () -> Unit,
     onSetCover: () -> Unit,
     onSetHomeImage: () -> Unit,
     onSetLockImage: () -> Unit,
@@ -626,10 +631,18 @@ private fun PairCell(
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(
-                    text = { Text(stringResource(R.string.change_now)) },
+                    text = { Text(stringResource(R.string.copy_setup)) },
                     onClick = {
                         menuOpen = false
-                        onApply()
+                        onCopySetup()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.paste_setup)) },
+                    enabled = canPaste,
+                    onClick = {
+                        menuOpen = false
+                        onPasteSetup()
                     },
                 )
                 DropdownMenuItem(

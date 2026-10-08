@@ -173,4 +173,6 @@
     <string name="export_finished">Export finished</string>
     <string name="playback_widget_label">Wallpaper controls</string>
     <string name="playback_widget_description">Previous, next, random images and albums, and pause controls.</string>
+    <string name="copy_setup">Copy setup</string>
+    <string name="paste_setup">Paste setup</string>
 </resources>
