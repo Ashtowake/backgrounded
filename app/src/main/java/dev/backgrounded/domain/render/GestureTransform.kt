@@ -77,7 +77,9 @@ object GestureTransform {
             panY = (centerY / gesture.frameHeight - 0.5f).coerceIn(-MAX_PAN, MAX_PAN),
             rotationDegrees =
                 normalize(
-                    startFraming.rotationDegrees + Math.toDegrees(radians.toDouble()).toFloat(),
+                    startFraming.rotationDegrees +
+                        Math.toDegrees(radians.toDouble()).toFloat() *
+                        if (startFraming.mirrorX != startFraming.mirrorY) -1f else 1f,
                 ),
         )
     }

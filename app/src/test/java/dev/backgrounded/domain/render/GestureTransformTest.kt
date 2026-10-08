@@ -6,6 +6,21 @@ import org.junit.Test
 
 class GestureTransformTest {
     @Test
+    fun `mirroring never reverses the visible finger rotation or translation`() {
+        val start = GestureTransform.FingerPair(500f, 500f, 200f, 0f)
+        val current = GestureTransform.FingerPair(550f, 500f, 0f, 200f)
+        val gesture = GestureTransform.Gesture(start, current, 1000f, 1000f)
+        val normal = GestureTransform.settle(Framing.DEFAULT, gesture)
+        for (x in listOf(false, true)) for (y in listOf(false, true)) {
+            val result = GestureTransform.settle(Framing.DEFAULT.copy(mirrorX = x, mirrorY = y), gesture)
+            val visibleAngle = GestureTransform.normalize(result.rotationDegrees.toFloat() * if (x != y) -1f else 1f)
+            assertEquals(normal.rotationDegrees, visibleAngle)
+            assertEquals(normal.panX, result.panX, 0.00001f)
+            assertEquals(normal.panY, result.panY, 0.00001f)
+        }
+    }
+
+    @Test
     fun `translate maps the fingertips one to one`() {
         val startFraming = Framing.DEFAULT
         val settled =
