@@ -1,0 +1,3 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center" android:padding="8dp" android:background="@drawable/widget_playback_background">
+    <ImageButton android:id="@+id/control_next_image" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_marginHorizontal="2dp" android:padding="8dp" android:scaleType="fitCenter" android:src="@drawable/ic_control_image_next" android:background="@drawable/widget_control_background" android:contentDescription="Next image" />
+</LinearLayout>

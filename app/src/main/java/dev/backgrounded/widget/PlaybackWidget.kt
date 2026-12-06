@@ -8,9 +8,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.util.SizeF
 import android.widget.RemoteViews
 import dagger.hilt.android.AndroidEntryPoint
-import dev.backgrounded.MainActivity
 import dev.backgrounded.R
 import dev.backgrounded.core.di.ApplicationScope
 import dev.backgrounded.data.datastore.SettingsStore
@@ -69,35 +69,43 @@ class PlaybackWidget : AppWidgetProvider() {
             }
         }
 
+        /** The launcher shows the largest layout that fits the widget's current size. */
         fun buildViews(
             context: Context,
             widgetId: Int,
             albumName: String,
             paused: Boolean,
+        ): RemoteViews =
+            RemoteViews(
+                PlaybackLayout.entries.associate { layout ->
+                    SizeF(layout.minWidthDp, layout.minHeightDp) to
+                        buildViews(context, widgetId, albumName, paused, layout)
+                },
+            )
+
+        fun buildViews(
+            context: Context,
+            widgetId: Int,
+            albumName: String,
+            paused: Boolean,
+            layout: PlaybackLayout,
         ): RemoteViews {
-            val views = RemoteViews(context.packageName, R.layout.widget_playback)
-            views.setOnClickPendingIntent(
-                R.id.control_search,
-                PendingIntent.getActivity(
-                    context,
-                    widgetId,
-                    Intent(context, GalleryPickerActivity::class.java)
-                        .setData(Uri.parse("backgrounded://gallery/$widgetId"))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                ),
-            )
-            views.setTextViewText(R.id.playback_album_name, albumName)
-            views.setOnClickPendingIntent(
-                R.id.playback_album_name,
-                PendingIntent.getActivity(
-                    context,
-                    widgetId,
-                    Intent(context, MainActivity::class.java),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                ),
-            )
-            PlaybackAction.entries.forEach { action ->
+            val views = RemoteViews(context.packageName, layout.layoutId)
+            if (layout.showsAlbum) {
+                views.setTextViewText(R.id.playback_album_name, albumName)
+                views.setOnClickPendingIntent(
+                    R.id.playback_album_name,
+                    PendingIntent.getActivity(
+                        context,
+                        widgetId,
+                        Intent(context, GalleryPickerActivity::class.java)
+                            .setData(Uri.parse("backgrounded://gallery/$widgetId"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                )
+            }
+            layout.actions.forEach { action ->
                 views.setImageViewResource(action.viewId, action.icon(paused))
                 views.setContentDescription(action.viewId, action.label(paused))
                 val intent =

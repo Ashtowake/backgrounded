@@ -19,12 +19,16 @@ import org.robolectric.Shadows.shadowOf
 @RunWith(RobolectricTestRunner::class)
 class PlaybackWidgetTest {
     @Test
-    fun searchOpensPopupDirectlyAndIsIndependentForEachWidget() {
+    fun albumNameOpensPopupDirectlyAndIsIndependentForEachWidget() {
         val context: Context = RuntimeEnvironment.getApplication()
         val intents =
             listOf(101, 202).map { id ->
-                val view = PlaybackWidget.buildViews(context, id, "Album", false).apply(context, null)
-                assertEquals("Choose wallpaper", view.findViewById<ImageView>(R.id.control_search).contentDescription)
+                val view =
+                    PlaybackWidget.buildViews(context, id, "Album", false, PlaybackLayout.WIDE).apply(context, null)
+                assertEquals(
+                    "Choose wallpaper",
+                    view.findViewById<TextView>(R.id.playback_album_name).contentDescription,
+                )
                 val intent =
                     Intent(context, GalleryPickerActivity::class.java)
                         .setData(Uri.parse("backgrounded://gallery/$id"))
@@ -45,15 +49,30 @@ class PlaybackWidgetTest {
     @Test
     fun widgetShowsAlbumAndPauseStateAndLabelsEveryControl() {
         val context: Context = RuntimeEnvironment.getApplication()
-        val views = PlaybackWidget.buildViews(context, 101, "Test album", false).apply(context, null)
+        val views =
+            PlaybackWidget.buildViews(context, 101, "Test album", false, PlaybackLayout.LARGE).apply(context, null)
         assertEquals("Test album", views.findViewById<TextView>(R.id.playback_album_name).text.toString())
         PlaybackAction.entries.forEach { action ->
             assertEquals(action.label(false), views.findViewById<ImageView>(action.viewId).contentDescription)
         }
-        val paused = PlaybackWidget.buildViews(context, 101, "Other album", true).apply(context, null)
+        val paused =
+            PlaybackWidget.buildViews(context, 101, "Other album", true, PlaybackLayout.WIDE).apply(context, null)
         val button = paused.findViewById<ImageView>(PlaybackAction.TOGGLE_PAUSE.viewId)
         assertEquals("Play", button.contentDescription)
         assertNotNull(button.drawable)
+    }
+
+    @Test
+    fun everyLayoutContainsExactlyItsControls() {
+        val context: Context = RuntimeEnvironment.getApplication()
+        PlaybackLayout.entries.forEach { layout ->
+            val views = PlaybackWidget.buildViews(context, 101, "Album", false, layout).apply(context, null)
+            PlaybackAction.entries.forEach { action ->
+                assertEquals(action in layout.actions, views.findViewById<ImageView>(action.viewId) != null)
+            }
+            assertEquals(layout.showsAlbum, views.findViewById<TextView>(R.id.playback_album_name) != null)
+        }
+        assertEquals(PlaybackLayout.entries.sortedBy { it.minWidthDp * it.minHeightDp }, PlaybackLayout.entries)
     }
 
     @Test

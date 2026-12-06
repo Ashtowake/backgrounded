@@ -3,6 +3,7 @@ package dev.backgrounded.widget
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -85,22 +86,20 @@ fun GalleryPickerScreen(
                         Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        val locked = state.encryptionEnabled && viewModel.needsUnlock()
                         Text(
                             state.selectedAlbum?.name ?: "Albums",
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                            modifier =
+                                Modifier.weight(1f).combinedClickable(
+                                    interactionSource = null,
+                                    indication = null,
+                                    onClick = {},
+                                    onLongClick = { if (!state.showHidden || locked) onAuthenticate() },
+                                ),
                         )
-                        val locked = state.encryptionEnabled && viewModel.needsUnlock()
-                        if (state.albums.any { it.isHidden } && (!state.showHidden || locked)) {
-                            IconButton(onClick = onAuthenticate) {
-                                Icon(
-                                    painterResource(R.drawable.ic_gallery_eye),
-                                    contentDescription = "Show hidden albums",
-                                )
-                            }
-                        }
                         IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "Close") }
                     }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
