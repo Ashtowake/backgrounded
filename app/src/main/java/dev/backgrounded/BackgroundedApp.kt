@@ -16,6 +16,10 @@ class BackgroundedApp : Application(), Application.ActivityLifecycleCallbacks {
 
     @Inject lateinit var hiddenPreviews: dev.backgrounded.core.image.HiddenPreviewWarmer
 
+    @Inject lateinit var rotationCoordinator: dev.backgrounded.domain.rotation.RotationCoordinator
+
+    @Inject lateinit var rebootAlbumGuard: dev.backgrounded.domain.usecase.RebootAlbumGuard
+
     @Inject @dev.backgrounded.core.di.ApplicationScope
     lateinit var scope: kotlinx.coroutines.CoroutineScope
 
@@ -23,6 +27,7 @@ class BackgroundedApp : Application(), Application.ActivityLifecycleCallbacks {
         super.onCreate()
         registerActivityLifecycleCallbacks(this)
         scope.launch { operations.recover() }
+        scope.launch { rotationCoordinator.run(Unit) { rebootAlbumGuard.enforce() } }
     }
 
     override fun onActivityStarted(activity: Activity) {

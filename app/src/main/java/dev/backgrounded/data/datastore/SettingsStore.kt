@@ -131,6 +131,10 @@ class SettingsStore
 
         suspend fun setPendingUnlock(pending: Boolean) = edit { it[Keys.PENDING_UNLOCK] = pending }
 
+        suspend fun seenBootCount(): Int? = context.settingsDataStore.data.first()[Keys.SEEN_BOOT_COUNT]
+
+        suspend fun setSeenBootCount(count: Int) = edit { it[Keys.SEEN_BOOT_COUNT] = count }
+
         suspend fun setAnimationFps(fps: Int) = edit { it[Keys.ANIMATION_FPS] = if (fps == 60) 60 else 30 }
 
         suspend fun setFolderScanSeconds(seconds: Int) =
@@ -268,6 +272,7 @@ class SettingsStore
             val ANIMATION_FPS = intPreferencesKey("animation_fps")
             val FOLDER_SCAN_SECONDS = intPreferencesKey("folder_scan_seconds")
             val DEBUG_DIAGNOSTICS = booleanPreferencesKey("debug_diagnostics")
+            val SEEN_BOOT_COUNT = intPreferencesKey("seen_boot_count")
 
             const val UNSET = -1L
         }

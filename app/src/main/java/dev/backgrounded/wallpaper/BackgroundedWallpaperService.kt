@@ -132,6 +132,8 @@ class BackgroundedWallpaperService : WallpaperService() {
 
     @Inject lateinit var diagnostics: dev.backgrounded.core.diagnostics.LocalDiagnostics
 
+    @Inject lateinit var rebootAlbumGuard: dev.backgrounded.domain.usecase.RebootAlbumGuard
+
     @Inject lateinit var pinVault: dev.backgrounded.core.security.PinVault
 
     @Inject lateinit var folderDiscovery: dev.backgrounded.data.importer.FolderDiscoveryController
@@ -140,7 +142,10 @@ class BackgroundedWallpaperService : WallpaperService() {
     override fun onCreate() {
         super.onCreate()
         serviceScope.launch {
-            rotationCoordinator.run(Unit) { rotationCoordinator.recover() }
+            rotationCoordinator.run(Unit) {
+                rotationCoordinator.recover()
+                rebootAlbumGuard.enforce()
+            }
             val settings = settingsStore.settings.first()
             wallpaperBus.set(
                 CurrentWallpaper(
