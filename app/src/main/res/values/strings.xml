@@ -165,7 +165,7 @@
     <string name="license">License</string>
     <string name="license_value">GPL-3.0-or-later</string>
     <string name="source_code">Source code</string>
-    <string name="permissions_none">Permissions: biometric authentication; optional all-files access</string>
+    <string name="permissions_none">Biometric authentication; optional all-files access</string>
     <string name="import_finished">Import finished</string>
     <string name="import_failed">Import failed</string>
     <string name="export_finished">Export finished</string>

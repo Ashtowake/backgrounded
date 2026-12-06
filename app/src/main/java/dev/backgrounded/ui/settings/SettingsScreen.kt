@@ -6,22 +6,18 @@ import android.os.Environment
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,7 +25,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -55,8 +50,6 @@ import dev.backgrounded.core.wallpaper.LiveWallpaperController
 import dev.backgrounded.data.backup.ImageRecoveryResult
 import dev.backgrounded.domain.model.DoubleTapMode
 import dev.backgrounded.domain.model.GestureAction
-import dev.backgrounded.ui.components.LabelValueRow
-import dev.backgrounded.ui.components.SectionTitle
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -230,296 +223,258 @@ fun SettingsScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
+        val launchWallpaperPicker = {
+            if (!LiveWallpaperController.launchApply(context)) {
+                scope.launch {
+                    snackbarHostState.showSnackbar(context.getString(R.string.wallpaper_picker_unavailable))
+                }
+            }
+        }
+        val enableSystemAuthentication = {
+            if (viewModel.pinConfigured() && !viewModel.pinUnlocked()) {
+                pendingSystemSetup = true
+            } else {
+                authenticateSystem("Enable system authentication") { authenticated ->
+                    if (authenticated && !viewModel.unlockWithSystem()) {
+                        scope.launch { snackbarHostState.showSnackbar("Could not enable system authentication") }
+                    }
+                }
+            }
+        }
+        val changeEncryption: (Boolean) -> Unit = { enabled ->
+            if (SystemAuthentication.available(context) &&
+                (viewModel.systemConfigured() || !viewModel.pinConfigured())
+            ) {
+                authenticateSystem("Hidden images") { authenticated ->
+                    if (authenticated && viewModel.unlockWithSystem()) {
+                        viewModel.setEncryptHidden(enabled) { success ->
+                            if (!success) {
+                                scope.launch { snackbarHostState.showSnackbar("Encryption change failed") }
+                            }
+                        }
+                    } else if (authenticated) {
+                        pendingEncryption = enabled
+                    }
+                }
+            } else {
+                pendingEncryption = enabled
+            }
+        }
+        val retryRestoration = {
+            viewModel.retryRestoration { remaining ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (remaining.isEmpty()) {
+                            "Restoration checked"
+                        } else {
+                            "Could not restore: ${remaining.joinToString()}"
+                        },
+                    )
+                }
+            }
+        }
         Column(
             modifier =
                 Modifier
                     .fillMaxSize()
                     .padding(padding)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            TextButton(onClick = {
-                if (!LiveWallpaperController.launchApply(context)) {
-                    scope.launch {
-                        snackbarHostState.showSnackbar(context.getString(R.string.wallpaper_picker_unavailable))
-                    }
-                }
-            }) {
-                Text(stringResource(R.string.set_live_wallpaper))
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = settings.rotationPaused, onCheckedChange = { viewModel.togglePause() })
-                Text(
-                    text = stringResource(R.string.pause),
-                    modifier = Modifier.padding(start = 8.dp),
+            SettingsGroup("Wallpaper") {
+                ActionRow(title = stringResource(R.string.set_live_wallpaper), onClick = launchWallpaperPicker)
+                SwitchRow(
+                    title = "Pause rotation",
+                    checked = settings.rotationPaused,
+                    onCheckedChange = { viewModel.togglePause() },
                 )
+                SwitchRow(
+                    title = stringResource(R.string.lock_dim_default),
+                    checked = settings.lockDimDefault,
+                    onCheckedChange = viewModel::setLockDimDefault,
+                )
+                ChoiceRow(
+                    title = "Animation frame rate",
+                    options = listOf(30 to "30 FPS", 60 to "60 FPS"),
+                    selected = settings.animationFps,
+                    onSelect = viewModel::setAnimationFps,
+                )
+                ActionRow(title = stringResource(R.string.history), onClick = onOpenHistory)
             }
 
-            SectionTitle(stringResource(R.string.double_tap))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(
+            SettingsGroup(stringResource(R.string.double_tap)) {
+                SwitchRow(
+                    title = stringResource(R.string.double_tap_enabled),
                     checked = settings.doubleTapEnabled,
                     onCheckedChange = viewModel::setDoubleTapEnabled,
                 )
-                Text(
-                    text = stringResource(R.string.double_tap_enabled),
-                    modifier = Modifier.padding(start = 8.dp),
+                ChoiceRow(
+                    title = stringResource(R.string.double_tap_mode),
+                    options =
+                        listOf(
+                            DoubleTapMode.BACKGROUND to stringResource(R.string.mode_background),
+                            DoubleTapMode.ANYWHERE to stringResource(R.string.mode_anywhere),
+                        ),
+                    selected = settings.doubleTapMode,
+                    onSelect = viewModel::setDoubleTapMode,
+                    enabled = settings.doubleTapEnabled,
+                )
+                ChoiceRow(
+                    title = stringResource(R.string.double_tap_action),
+                    options = GestureAction.entries.map { it to stringResource(actionLabel(it)) },
+                    selected = settings.doubleTapAction,
+                    onSelect = viewModel::setDoubleTapAction,
+                    enabled = settings.doubleTapEnabled,
                 )
             }
-            if (settings.doubleTapEnabled) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterChip(
-                        selected = settings.doubleTapMode == DoubleTapMode.BACKGROUND,
-                        onClick = { viewModel.setDoubleTapMode(DoubleTapMode.BACKGROUND) },
-                        label = { Text(stringResource(R.string.mode_background)) },
-                    )
-                    FilterChip(
-                        selected = settings.doubleTapMode == DoubleTapMode.ANYWHERE,
-                        onClick = { viewModel.setDoubleTapMode(DoubleTapMode.ANYWHERE) },
-                        label = { Text(stringResource(R.string.mode_anywhere)) },
+
+            SettingsGroup("Hidden albums") {
+                SwitchRow(
+                    title = "Authenticate on switch",
+                    summary = "Required when switching to a hidden album",
+                    checked = settings.authenticateHiddenSwitch,
+                    onCheckedChange = viewModel::setAuthenticateHiddenSwitch,
+                )
+                SwitchRow(
+                    title = "Encrypt hidden images",
+                    checked = settings.encryptHidden,
+                    onCheckedChange = changeEncryption,
+                )
+                SwitchRow(
+                    title = "Move originals",
+                    summary = "Verified originals of hidden albums move into private storage",
+                    checked = settings.hideSourcesSystemwide,
+                    onCheckedChange = { if (it) pendingHideSources = true else viewModel.setHideSources(false) },
+                )
+                if (!viewModel.pinConfigured()) {
+                    ActionRow(
+                        title = "Add PIN",
+                        summary = "Optional alternative to system authentication",
+                        onClick = { pendingPinSetup = true },
                     )
                 }
-                Text(
-                    text = stringResource(R.string.double_tap_action),
-                    style = MaterialTheme.typography.labelLarge,
+                if (viewModel.pinConfigured() && viewModel.systemConfigured()) {
+                    ActionRow(title = "Remove PIN", onClick = { pendingPinRemoval = true })
+                }
+                if (SystemAuthentication.available(context) && !viewModel.systemConfigured()) {
+                    ActionRow(title = "Use fingerprint or device credential", onClick = enableSystemAuthentication)
+                }
+            }
+
+            SettingsGroup("Folders and storage") {
+                ActionRow(
+                    title = "All files access",
+                    summary = "Covers local shared files",
+                    value = if (fullAccessGranted) "Granted" else "Not granted",
+                    onClick = {
+                        val intent =
+                            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+                                .setData(Uri.parse("package:${context.packageName}"))
+                        fullAccessLauncher.launch(intent)
+                    },
                 )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    GestureAction.entries.forEach { action ->
-                        FilterChip(
-                            selected = settings.doubleTapAction == action,
-                            onClick = { viewModel.setDoubleTapAction(action) },
-                            label = { Text(stringResource(actionLabel(action))) },
+                ActionRow(
+                    title = "Grant folder",
+                    summary = "Also supports selected document providers",
+                    onClick = { grantFolderLauncher.launch(null) },
+                )
+                managedFolders.forEach { folder ->
+                    val uri = Uri.parse(folder)
+                    SettingsRow(
+                        title = uri.lastPathSegment ?: folder,
+                        summary = if (viewModel.hasFolderWrite(uri)) "Folder granted" else "Grant expired",
+                    ) {
+                        TextButton(onClick = { viewModel.revokeFolder(uri) }) { Text("Revoke") }
+                    }
+                }
+                ChoiceRow(
+                    title = "Linked folder scan interval",
+                    options = listOf(0 to "Every rotation", 60 to "1 minute", 300 to "5 minutes", 900 to "15 minutes"),
+                    selected = settings.folderScanSeconds,
+                    onSelect = viewModel::setFolderScanSeconds,
+                    note = "Shorter intervals increase battery consumption.",
+                )
+                unresolvedFiles.forEach { file ->
+                    SettingsRow(
+                        title = file.originalName,
+                        summary = "Source needs attention",
+                        titleColor = MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (unresolvedFiles.isNotEmpty()) {
+                    ActionRow(title = "Retry restoration for visible albums", onClick = retryRestoration)
+                }
+            }
+
+            SettingsGroup("Backup") {
+                ActionRow(
+                    title = stringResource(R.string.export_config),
+                    summary = "Editing settings and file references, not image files. Keep the originals separately.",
+                    onClick = { exportLauncher.launch("backgrounded-backup.json") },
+                )
+                ActionRow(
+                    title = stringResource(R.string.import_config),
+                    onClick = { importLauncher.launch(arrayOf("application/json")) },
+                )
+                if (missingImages > 0) {
+                    SettingsRow(
+                        title = "$missingImages images missing",
+                        summary =
+                            "Restore originals by matching their content hashes." +
+                                if (settings.encryptHidden) " Unhide encrypted albums first." else "",
+                        titleColor = MaterialTheme.colorScheme.error,
+                    )
+                    ActionRow(
+                        title = "Restore images from folder",
+                        summary = if (recoveringImages) "Matching original images..." else null,
+                        enabled = !recoveringImages,
+                        onClick = { restoreFolderLauncher.launch(null) },
+                    )
+                    if (fullAccessGranted || managedFolders.isNotEmpty()) {
+                        ActionRow(
+                            title = "Scan granted locations",
+                            enabled = !recoveringImages,
+                            onClick = { viewModel.restoreImages(onResult = reportRecovery) },
                         )
                     }
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(
-                    checked = settings.lockDimDefault,
-                    onCheckedChange = viewModel::setLockDimDefault,
-                )
-                Text(
-                    text = stringResource(R.string.lock_dim_default),
-                    modifier = Modifier.padding(start = 8.dp),
-                )
-            }
-
-            SectionTitle("Rendering and folder scans")
-            Text("Animation ceiling")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(30, 60).forEach { fps ->
-                    FilterChip(
-                        selected = settings.animationFps == fps,
-                        onClick = { viewModel.setAnimationFps(fps) },
-                        label = { Text("$fps FPS") },
-                    )
-                }
-            }
-            Text("Folder scan interval")
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0 to "Every rotation", 60 to "1 minute", 300 to "5 minutes", 900 to "15 minutes").forEach {
-                        (seconds, label) ->
-                    FilterChip(
-                        selected = settings.folderScanSeconds == seconds,
-                        onClick = { viewModel.setFolderScanSeconds(seconds) },
-                        label = { Text(label) },
-                    )
-                }
-            }
-            Text("Shorter intervals increase battery consumption.")
-
-            SectionTitle(stringResource(R.string.history))
-            TextButton(onClick = onOpenHistory) {
-                Text(stringResource(R.string.history))
-            }
-
-            SectionTitle(stringResource(R.string.export_config))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { exportLauncher.launch("backgrounded-backup.json") }) {
-                    Text(stringResource(R.string.export_config))
-                }
-                Button(onClick = { importLauncher.launch(arrayOf("application/json")) }) {
-                    Text(stringResource(R.string.import_config))
-                }
-            }
-
-            Text("Configuration exports contain editing settings and file references, not image files.")
-            Text("Keep a separate copy of the originals before uninstalling or changing devices.")
-            if (missingImages > 0) {
-                Text("$missingImages images are missing. Restore originals by matching their content hashes.")
-                if (settings.encryptHidden) Text("Unhide encrypted albums before restoring missing images.")
-                Button(
-                    enabled = !recoveringImages,
-                    onClick = { restoreFolderLauncher.launch(null) },
-                ) { Text("Restore images from folder") }
-                if (fullAccessGranted || managedFolders.isNotEmpty()) {
-                    TextButton(
-                        enabled = !recoveringImages,
-                        onClick = { viewModel.restoreImages(onResult = reportRecovery) },
-                    ) { Text("Scan granted locations") }
-                }
-                if (recoveringImages) Text("Matching original images...")
-            }
-
-            SectionTitle("Hidden album access")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(
-                    checked = settings.authenticateHiddenSwitch,
-                    onCheckedChange = viewModel::setAuthenticateHiddenSwitch,
-                )
-                Text("Authenticate when switching to a hidden album", modifier = Modifier.padding(start = 8.dp))
-            }
-            if (!viewModel.pinConfigured()) {
-                TextButton(onClick = { pendingPinSetup = true }) { Text("Add optional PIN") }
-            }
-            if (viewModel.pinConfigured() && viewModel.systemConfigured()) {
-                TextButton(onClick = { pendingPinRemoval = true }) { Text("Remove optional PIN") }
-            }
-            if (SystemAuthentication.available(context) && !viewModel.systemConfigured()) {
-                TextButton(onClick = {
-                    if (viewModel.pinConfigured() && !viewModel.pinUnlocked()) {
-                        pendingSystemSetup = true
-                    } else {
-                        authenticateSystem("Enable system authentication") { authenticated ->
-                            if (authenticated && !viewModel.unlockWithSystem()) {
-                                scope.launch {
-                                    snackbarHostState.showSnackbar(
-                                        "Could not enable system authentication",
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }) { Text("Use fingerprint or device credential") }
-            }
-            SectionTitle("File access")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { grantFolderLauncher.launch(null) }) { Text("Grant folder") }
-                Button(onClick = {
-                    val intent =
-                        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
-                            .setData(Uri.parse("package:${context.packageName}"))
-                    fullAccessLauncher.launch(intent)
-                }) { Text(if (fullAccessGranted) "Full access granted" else "Grant full access") }
-            }
-            Text("Full access covers local shared files. Folder access also supports selected document providers.")
-            managedFolders.forEach { folder ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        (Uri.parse(folder).lastPathSegment ?: folder) +
-                            if (viewModel.hasFolderWrite(Uri.parse(folder))) "" else " (grant expired)",
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { viewModel.revokeFolder(Uri.parse(folder)) }) { Text("Revoke") }
-                }
-            }
-            unresolvedFiles.forEach { file ->
-                Text(
-                    "Source needs attention: ${file.originalName}",
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            if (unresolvedFiles.isNotEmpty()) {
-                TextButton(onClick = {
-                    viewModel.retryRestoration { remaining ->
-                        scope.launch {
-                            snackbarHostState.showSnackbar(
-                                if (remaining.isEmpty()) {
-                                    "Restoration checked"
-                                } else {
-                                    "Could not restore: ${remaining.joinToString()}"
-                                },
-                            )
-                        }
-                    }
-                }) { Text("Retry restoration for visible albums") }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = settings.hideSourcesSystemwide, onCheckedChange = {
-                    if (it) pendingHideSources = true else viewModel.setHideSources(false)
-                })
-                Text("Move verified originals for hidden albums", modifier = Modifier.padding(start = 8.dp))
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = settings.encryptHidden, onCheckedChange = { enabled ->
-                    if (SystemAuthentication.available(context) &&
-                        (viewModel.systemConfigured() || !viewModel.pinConfigured())
-                    ) {
-                        authenticateSystem("Hidden images") { authenticated ->
-                            if (authenticated && viewModel.unlockWithSystem()) {
-                                viewModel.setEncryptHidden(enabled) { success ->
-                                    if (!success) {
-                                        scope.launch { snackbarHostState.showSnackbar("Encryption change failed") }
-                                    }
-                                }
-                            } else if (authenticated) {
-                                pendingEncryption = enabled
-                            }
-                        }
-                    } else {
-                        pendingEncryption = enabled
-                    }
-                })
-                Text("Encrypt hidden images", modifier = Modifier.padding(start = 8.dp))
-            }
-            if (BuildConfig.DEBUG) {
-                SectionTitle("Developer diagnostics")
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(checked = settings.debugDiagnostics, onCheckedChange = viewModel::setDebugDiagnostics)
-                    Text("Record local debug events", modifier = Modifier.padding(start = 8.dp))
-                }
-                TextButton(onClick = { diagnosticsExportLauncher.launch("backgrounded-debug.log") }) {
-                    Text("Export diagnostics")
-                }
-            }
-
-            SectionTitle(stringResource(R.string.external_control))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(
+            SettingsGroup("Advanced") {
+                SwitchRow(
+                    title = stringResource(R.string.external_control),
+                    summary = stringResource(R.string.external_control_summary),
                     checked = settings.externalControlEnabled,
                     onCheckedChange = viewModel::setExternalControl,
                 )
-                Text(
-                    text = stringResource(R.string.external_control),
-                    modifier = Modifier.padding(start = 8.dp),
-                )
+                if (BuildConfig.DEBUG) {
+                    SwitchRow(
+                        title = "Record local debug events",
+                        checked = settings.debugDiagnostics,
+                        onCheckedChange = viewModel::setDebugDiagnostics,
+                    )
+                    ActionRow(
+                        title = "Export diagnostics",
+                        onClick = { diagnosticsExportLauncher.launch("backgrounded-debug.log") },
+                    )
+                }
             }
-            Text(
-                text = stringResource(R.string.external_control_summary),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
 
-            SectionTitle(stringResource(R.string.about))
             val version =
                 remember {
                     runCatching {
                         context.packageManager.getPackageInfo(context.packageName, 0).versionName
                     }.getOrNull().orEmpty()
                 }
-            LabelValueRow(
-                label = stringResource(R.string.version),
-                value = version,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            LabelValueRow(
-                label = stringResource(R.string.license),
-                value = stringResource(R.string.license_value),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-                text = stringResource(R.string.permissions_none),
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            SettingsGroup(stringResource(R.string.about)) {
+                SettingsRow(title = stringResource(R.string.version), summary = version)
+                SettingsRow(
+                    title = stringResource(R.string.license),
+                    summary = stringResource(R.string.license_value),
+                )
+                SettingsRow(title = "Permissions", summary = stringResource(R.string.permissions_none))
+            }
         }
     }
     if (pendingEncryption != null || pendingPinSetup || pendingSystemSetup) {
