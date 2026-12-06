@@ -14,7 +14,6 @@ import dev.backgrounded.data.datastore.SettingsStore
 import dev.backgrounded.domain.model.GestureAction
 import dev.backgrounded.domain.model.Trigger
 import dev.backgrounded.domain.rotation.AlbumSwitchMode
-import dev.backgrounded.domain.rotation.RotationResult
 import dev.backgrounded.domain.usecase.ApplyNextBackground
 import dev.backgrounded.domain.usecase.ApplyPreviousBackground
 import dev.backgrounded.domain.usecase.HiddenAlbumSwitchPolicy
@@ -58,7 +57,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
         intent: Intent,
     ) {
         if (intent.action == ACTION_CONTROL) {
-            receiveControl(context, intent)
+            receiveControl(intent)
             return
         }
         if (intent.action != ACTION_TAP) return
@@ -91,23 +90,17 @@ class WidgetActionReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun receiveControl(
-        context: Context,
-        intent: Intent,
-    ) {
+    private fun receiveControl(intent: Intent) {
         val actionName = intent.getStringExtra(EXTRA_CONTROL)
         val action = PlaybackAction.entries.firstOrNull { it.name == actionName } ?: return
         val pending = goAsync()
         pending.finish()
         applicationScope.launch {
-            dispatchControl(context, action)
+            dispatchControl(action)
         }
     }
 
-    private suspend fun dispatchControl(
-        context: Context,
-        action: PlaybackAction,
-    ) {
+    private suspend fun dispatchControl(action: PlaybackAction) {
         when (action) {
             PlaybackAction.PREVIOUS_IMAGE -> applyPreviousBackground(Trigger.WIDGET)
             PlaybackAction.NEXT_IMAGE -> applyNextBackground(Trigger.WIDGET)
@@ -120,23 +113,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
                         PlaybackAction.RANDOM_ALBUM -> AlbumSwitchMode.RANDOM
                         else -> AlbumSwitchMode.NEXT
                     }
-                val selection = nextAlbum(Trigger.WIDGET, mode = mode)
-                if (selection is RotationResult.AuthenticationRequired) {
-                    val operation =
-                        when (mode) {
-                            AlbumSwitchMode.PREVIOUS -> HiddenSwitchOperation.PREVIOUS_ALBUM
-                            AlbumSwitchMode.RANDOM -> HiddenSwitchOperation.RANDOM_ALBUM
-                            AlbumSwitchMode.NEXT -> HiddenSwitchOperation.NEXT_ALBUM
-                        }
-                    context.startActivity(
-                        HiddenSwitchAuthActivity.intent(
-                            context,
-                            Trigger.WIDGET,
-                            albumId = selection.albumId,
-                            operation = operation,
-                        ),
-                    )
-                }
+                nextAlbum(Trigger.WIDGET, mode = mode, visibleOnly = true)
             }
         }
     }
@@ -198,16 +175,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
                         applyNextBackground(Trigger.WIDGET, albumIdOverride = pinnedAlbumId)
                     }
                 } else {
-                    val selection = nextAlbum(Trigger.WIDGET)
-                    if (selection is RotationResult.AuthenticationRequired) {
-                        context.startActivity(
-                            HiddenSwitchAuthActivity.intent(
-                                context,
-                                Trigger.WIDGET,
-                                albumId = selection.albumId,
-                            ),
-                        )
-                    }
+                    nextAlbum(Trigger.WIDGET, visibleOnly = true)
                 }
 
             GestureAction.TOGGLE_PAUSE -> togglePause()
