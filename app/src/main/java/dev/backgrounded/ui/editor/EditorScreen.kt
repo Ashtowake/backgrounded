@@ -1,6 +1,7 @@
 package dev.backgrounded.ui.editor
 
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -8,41 +9,42 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,6 +58,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -64,7 +67,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,9 +83,7 @@ import dev.backgrounded.domain.model.FramingKey
 import dev.backgrounded.domain.model.ScrollMode
 import dev.backgrounded.domain.model.WallpaperSurface
 import dev.backgrounded.domain.render.GestureTransform
-import dev.backgrounded.ui.components.SectionTitle
 import kotlin.math.hypot
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,68 +93,19 @@ fun EditorScreen(onBack: () -> Unit) {
     val configuration = LocalConfiguration.current
     LaunchedEffect(configuration.orientation) { viewModel.refreshDisplayTargets() }
     val pair = state.pair ?: return
-    val expandedKey = state.expandedKey
-    val keys = orderedKeys(state)
-    val pagerState = rememberPagerState(pageCount = { keys.size })
-
-    if (expandedKey == null) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text(stringResource(R.string.edit)) },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.back),
-                            )
-                        }
-                    },
-                )
-            },
-        ) { padding ->
-            BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding)) {
-                if (maxWidth >= 840.dp) {
-                    Row(modifier = Modifier.fillMaxSize()) {
-                        keys.forEach { key ->
-                            PreviewPage(
-                                state = state,
-                                key = key,
-                                onSelect = viewModel::expand,
-                                onSizeChanged = viewModel::setViewport,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                } else {
-                    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
-                        PreviewPage(
-                            state = state,
-                            key = keys[page],
-                            onSelect = viewModel::expand,
-                            onSizeChanged = viewModel::setViewport,
-                        )
-                    }
-                }
-            }
-        }
-        return
-    }
+    val key = state.expandedKey ?: return
+    val options = remember { EditorOptions() }
+    var menuOpen by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    val leave = { if (state.unsaved) confirmLeave = true else onBack() }
+    BackHandler(enabled = state.unsaved) { confirmLeave = true }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = {
-                    Text(
-                        stringResource(
-                            R.string.preview_label,
-                            stringResource(displayTargetLabel(expandedKey.display)),
-                            stringResource(surfaceLabel(expandedKey.surface)),
-                        ),
-                    )
-                },
+                title = { Text(stringResource(R.string.edit)) },
                 navigationIcon = {
-                    IconButton(onClick = viewModel::collapse) {
+                    IconButton(onClick = leave) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.back),
@@ -159,78 +113,165 @@ fun EditorScreen(onBack: () -> Unit) {
                     }
                 },
                 actions = {
-                    TextButton(onClick = { viewModel.save(viewModel::collapse) }) {
+                    TextButton(onClick = { viewModel.save(onBack) }, enabled = state.unsaved) {
                         Text(stringResource(R.string.save))
                     }
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more))
+                    }
+                    EditorMenu(
+                        expanded = menuOpen,
+                        surface = key.surface,
+                        options = options,
+                        onDismiss = { menuOpen = false },
+                        onCopy = viewModel::syncToCounterpart,
+                        onReset = viewModel::reset,
+                    )
                 },
             )
         },
     ) { padding ->
-        FramingEditor(
-            state = state,
-            pair = pair,
-            viewModel = viewModel,
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(padding),
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            TargetSwitch(keys = orderedKeys(state), selected = key, onSelect = viewModel::expand)
+            FramingEditor(
+                state = state,
+                pair = pair,
+                viewModel = viewModel,
+                options = options,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = { Text(stringResource(R.string.unsaved_changes)) },
+            confirmButton = {
+                TextButton(onClick = { viewModel.save(onBack) }) { Text(stringResource(R.string.save)) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { confirmLeave = false }) { Text(stringResource(R.string.cancel)) }
+                    TextButton(onClick = onBack) { Text(stringResource(R.string.discard)) }
+                }
+            },
         )
     }
 }
 
+/** Canvas aids that apply to every view of the pair. */
+private class EditorOptions {
+    var angleSnap by mutableStateOf(true)
+    var showGrid by mutableStateOf(false)
+}
+
 @Composable
-private fun PreviewPage(
-    state: EditorUiState,
-    key: FramingKey,
+private fun EditorMenu(
+    expanded: Boolean,
+    surface: WallpaperSurface,
+    options: EditorOptions,
+    onDismiss: () -> Unit,
+    onCopy: () -> Unit,
+    onReset: () -> Unit,
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        val other = if (surface == WallpaperSurface.HOME) WallpaperSurface.LOCK else WallpaperSurface.HOME
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.copy_setup_to, stringResource(surfaceLabel(other)))) },
+            onClick = {
+                onCopy()
+                onDismiss()
+            },
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.reset)) },
+            onClick = {
+                onReset()
+                onDismiss()
+            },
+        )
+        HorizontalDivider()
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.angle_snap)) },
+            trailingIcon = { Checkbox(checked = options.angleSnap, onCheckedChange = null) },
+            onClick = { options.angleSnap = !options.angleSnap },
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.grid)) },
+            trailingIcon = { Checkbox(checked = options.showGrid, onCheckedChange = null) },
+            onClick = { options.showGrid = !options.showGrid },
+        )
+    }
+}
+
+/** Selects which of the pair's compositions is on the canvas. */
+@Composable
+private fun TargetSwitch(
+    keys: List<FramingKey>,
+    selected: FramingKey,
     onSelect: (FramingKey) -> Unit,
-    onSizeChanged: (width: Int, height: Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Choice(
+            values = keys.map { it.surface }.distinct(),
+            selected = selected.surface,
+            label = { stringResource(surfaceLabel(it)) },
+            onSelect = { onSelect(selected.copy(surface = it)) },
+            modifier = Modifier.weight(1f),
+        )
+        val displays = keys.map { it.display }.distinct()
+        if (displays.size > 1) {
+            Choice(
+                values = displays,
+                selected = selected.display,
+                label = { stringResource(displayTargetLabel(it)) },
+                onSelect = { onSelect(selected.copy(display = it)) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun <T> Choice(
+    values: List<T>,
+    selected: T,
+    label: @Composable (T) -> String,
+    onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val aspect = aspectOf(state, key.display)
-    Column(
+    val shape = RoundedCornerShape(50)
+    Row(
         modifier =
-            modifier
-                .fillMaxSize()
-                .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+            modifier.height(40.dp).clip(shape)
+                .border(1.dp, MaterialTheme.colorScheme.outline, shape),
     ) {
-        Text(
-            text =
-                stringResource(
-                    R.string.preview_label,
-                    stringResource(displayTargetLabel(key.display)),
-                    stringResource(surfaceLabel(key.surface)),
-                ),
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(bottom = 8.dp),
-        )
-        BoxWithConstraints(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .clickable { onSelect(key) },
-            contentAlignment = Alignment.Center,
-        ) {
-            val cardHeight = minOf(maxHeight * 0.8f, maxWidth / aspect)
+        values.forEach { value ->
+            val chosen = value == selected
             Box(
                 modifier =
-                    Modifier
-                        .width(cardHeight * aspect)
-                        .height(cardHeight)
-                        .background(Color.Black)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        .onSizeChanged { onSizeChanged(it.width, it.height) },
+                    Modifier.weight(1f).fillMaxHeight()
+                        .background(if (chosen) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                        .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(value) }),
+                contentAlignment = Alignment.Center,
             ) {
-                val preview = state.previews[key]?.asImageBitmap()
-                if (preview != null) {
-                    Image(
-                        bitmap = preview,
-                        contentDescription = null,
-                        contentScale = ContentScale.FillBounds,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                Text(
+                    label(value),
+                    style = MaterialTheme.typography.labelLarge,
+                    color =
+                        if (chosen) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -242,6 +283,7 @@ private fun FramingEditor(
     state: EditorUiState,
     pair: BackgroundPair,
     viewModel: EditorViewModel,
+    options: EditorOptions,
     modifier: Modifier = Modifier,
 ) {
     val key = state.expandedKey ?: return
@@ -249,16 +291,16 @@ private fun FramingEditor(
     val framing = asset.framingFor(key.display, key.surface)
     val aspect = aspectOf(state, key.display)
     var adjustBackdrop by remember { mutableStateOf(false) }
-    var showControls by remember(key) { mutableStateOf(false) }
-    var controlSection by remember(key) { mutableStateOf(ControlSection.PLACEMENT) }
-    var dockOffset by remember(key) { mutableStateOf(0f) }
-    var angleSnap by remember { mutableStateOf(true) }
-    var showGrid by remember { mutableStateOf(false) }
-    val angleSnapState = rememberUpdatedState(angleSnap)
+    var openSection by remember { mutableStateOf<ControlSection?>(null) }
+    val sections = ControlSection.entries.filter { it != ControlSection.SCROLL || key.surface == WallpaperSurface.HOME }
+    val controlSection = openSection?.takeIf { it in sections }
+    val showGrid = options.showGrid
+    val angleSnapState = rememberUpdatedState(options.angleSnap)
 
-    Box(modifier = modifier) {
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    Column(modifier = modifier) {
         BoxWithConstraints(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxWidth().weight(1f).padding(8.dp),
             contentAlignment = Alignment.Center,
         ) {
             val canvasWidth = minOf(maxWidth, maxHeight * aspect * 0.96f)
@@ -403,112 +445,68 @@ private fun FramingEditor(
             }
         }
 
-        if (!showControls) {
-            Button(
-                onClick = { showControls = true },
+        if (controlSection != null) {
+            Column(
                 modifier =
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(16.dp),
+                    Modifier.fillMaxWidth().heightIn(max = screenHeight * PANEL_MAX_FRACTION)
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(stringResource(R.string.adjust))
+                FramingControls(
+                    section = controlSection,
+                    framing = framing,
+                    sourceWidth = asset.width,
+                    sourceHeight = asset.height,
+                    viewportAspect = aspect,
+                    dimForLock = asset.dimForLock,
+                    surface = key.surface,
+                    scrollPreviews =
+                        ScrollPreviews(
+                            state.scrollStartPreview,
+                            state.scrollEndPreview,
+                            aspectOf(state, key.display),
+                        ),
+                    adjustBackdrop = adjustBackdrop,
+                    onAdjustBackdrop = { adjustBackdrop = it },
+                    viewModel = viewModel,
+                )
             }
         }
-
-        if (showControls) {
-            Surface(
-                modifier =
-                    Modifier.align(Alignment.BottomCenter)
-                        .padding(8.dp)
-                        .offset { IntOffset(0, dockOffset.roundToInt()) }
-                        .widthIn(max = 380.dp)
-                        .fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.76f),
-                tonalElevation = 2.dp,
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "━━",
-                            modifier =
-                                Modifier.weight(1f).pointerInput(key) {
-                                    detectDragGestures { change, drag ->
-                                        dockOffset = (dockOffset + drag.y).coerceIn(-800.dp.toPx(), 0f)
-                                        change.consume()
-                                    }
-                                },
-                        )
-                        OutlinedButton(onClick = viewModel::syncToCounterpart) {
-                            Text(stringResource(R.string.sync))
-                        }
-                        TextButton(onClick = viewModel::reset) { Text(stringResource(R.string.reset)) }
-                        IconButton(onClick = { showControls = false }) {
-                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.close))
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = angleSnap, onCheckedChange = { angleSnap = it })
-                        Text(
-                            stringResource(R.string.angle_snap),
-                            modifier = Modifier.padding(start = 4.dp, end = 12.dp),
-                        )
-                        Switch(checked = showGrid, onCheckedChange = { showGrid = it })
-                        Text(stringResource(R.string.grid), modifier = Modifier.padding(start = 4.dp))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ControlSection.entries.filter {
-                            it != ControlSection.SCROLL || key.surface == WallpaperSurface.HOME
-                        }.forEach { section ->
-                            TextButton(
-                                onClick = {
-                                    controlSection = section
-                                    if (section != ControlSection.SLIDE) viewModel.clearSlidePreview()
-                                },
-                                colors =
-                                    androidx.compose.material3.ButtonDefaults.textButtonColors(
-                                        containerColor =
-                                            if (controlSection == section) {
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            } else {
-                                                Color.Transparent
-                                            },
-                                    ),
-                            ) { Text(section.label) }
-                        }
-                    }
-                    Column(modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-                        FramingControls(
-                            section = controlSection,
-                            framing = framing,
-                            sourceWidth = asset.width,
-                            sourceHeight = asset.height,
-                            viewportAspect = aspect,
-                            dimForLock = asset.dimForLock,
-                            surface = key.surface,
-                            scrollPreviews =
-                                ScrollPreviews(
-                                    state.scrollStartPreview,
-                                    state.scrollEndPreview,
-                                    aspectOf(state, key.display),
-                                ),
-                            adjustBackdrop = adjustBackdrop,
-                            onAdjustBackdrop = { adjustBackdrop = it },
-                            viewModel = viewModel,
-                        )
-                    }
-                }
+        HorizontalDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            sections.forEach { section ->
+                val selected = controlSection == section
+                TextButton(
+                    onClick = {
+                        openSection = if (selected) null else section
+                        if (section != ControlSection.SLIDE || selected) viewModel.clearSlidePreview()
+                    },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    colors =
+                        ButtonDefaults.textButtonColors(
+                            containerColor =
+                                if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                        ),
+                ) { Text(stringResource(section.label), maxLines = 1, softWrap = false) }
             }
         }
     }
 }
 
-private enum class ControlSection(val label: String) {
-    PLACEMENT("Placement"),
-    SCROLL("Scroll"),
-    SLIDE("Slide"),
-    EFFECTS("Effects"),
+private enum class ControlSection(val label: Int) {
+    PLACEMENT(R.string.tool_placement),
+    BACKGROUND(R.string.tool_background),
+    SCROLL(R.string.tool_scroll),
+    SLIDE(R.string.tool_slide),
+    EFFECTS(R.string.tool_effects),
 }
+
+/** Tool controls take their own height; they scroll only when they would leave no room for the image. */
+private const val PANEL_MAX_FRACTION = 0.5f
 
 @Composable
 private fun FramingControls(
@@ -578,8 +576,8 @@ private fun FramingControls(
                 valueRange = (STRETCH_MIN * naturalY)..(STRETCH_MAX * naturalY),
             )
         }
-
-        Text(stringResource(R.string.fit_background), style = MaterialTheme.typography.labelLarge)
+    }
+    if (section == ControlSection.BACKGROUND) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(BackdropType.NONE, BackdropType.BLUR, BackdropType.COLOR).forEach { type ->
                 FilterChip(
@@ -632,7 +630,6 @@ private fun FramingControls(
     }
 
     if (section == ControlSection.EFFECTS) {
-        SectionTitle(stringResource(R.string.parallax))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -801,8 +798,8 @@ private fun surfaceLabel(surface: WallpaperSurface): Int =
 
 private fun displayTargetLabel(target: DisplayTarget): Int =
     when (target) {
-        DisplayTarget.COVER -> R.string.display_front
-        DisplayTarget.INNER -> R.string.display_inner
+        DisplayTarget.COVER -> R.string.display_front_short
+        DisplayTarget.INNER -> R.string.display_inner_short
     }
 
 private fun fitModeLabel(mode: FitMode): Int =

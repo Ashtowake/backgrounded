@@ -42,6 +42,7 @@ import javax.inject.Inject
 
 data class EditorUiState(
     val pair: BackgroundPair? = null,
+    val savedPair: BackgroundPair? = null,
     val album: dev.backgrounded.domain.model.Album? = null,
     val slidePreviewProgress: Float? = null,
     val targets: List<DisplayTargetInfo> = emptyList(),
@@ -50,7 +51,9 @@ data class EditorUiState(
     val previews: Map<FramingKey, Bitmap> = emptyMap(),
     val scrollStartPreview: Bitmap? = null,
     val scrollEndPreview: Bitmap? = null,
-)
+) {
+    val unsaved: Boolean get() = pair != savedPair
+}
 
 @HiltViewModel
 class EditorViewModel
@@ -81,7 +84,20 @@ class EditorViewModel
                 val targets = displayRepository.targets()
                 val pair = albumRepository.resolvedPair(pairId)
                 val album = pair?.let { albumRepository.getAlbum(it.albumId) }
-                mutableState.update { it.copy(pair = pair, targets = targets, album = album) }
+                val active = displayRepository.activeTarget()
+                val display =
+                    targets.firstOrNull { it.target == active }?.target
+                        ?: targets.firstOrNull()?.target
+                        ?: dev.backgrounded.domain.model.DisplayTarget.INNER
+                mutableState.update {
+                    it.copy(
+                        pair = pair,
+                        savedPair = pair,
+                        targets = targets,
+                        album = album,
+                        expandedKey = FramingKey(display, WallpaperSurface.HOME),
+                    )
+                }
                 renderRequests.trySend(Unit)
             }
             viewModelScope.launch {
@@ -114,11 +130,6 @@ class EditorViewModel
 
         fun expand(key: FramingKey) {
             mutableState.update { it.copy(expandedKey = key, slidePreviewProgress = null) }
-            renderRequests.trySend(Unit)
-        }
-
-        fun collapse() {
-            mutableState.update { it.copy(expandedKey = null) }
             renderRequests.trySend(Unit)
         }
 
@@ -397,7 +408,7 @@ class EditorViewModel
                 }
                 val reloaded = albumRepository.resolvedPair(pairId)
                 if (reloaded != null) {
-                    mutableState.update { it.copy(pair = reloaded) }
+                    mutableState.update { it.copy(pair = reloaded, savedPair = reloaded) }
                 }
                 thumbnailCache.evictAll()
                 renderRequests.trySend(Unit)

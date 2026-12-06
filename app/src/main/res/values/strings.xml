@@ -89,8 +89,8 @@
     <string name="fit_background">Background fill</string>
     <string name="fit_stretch">Stretch</string>
     <string name="display_target">Screen</string>
-    <string name="display_front">Front screen</string>
-    <string name="display_inner">Inner screen</string>
+    <string name="display_front_short">Front</string>
+    <string name="display_inner_short">Inner</string>
     <string name="destination">Destination</string>
     <string name="group_lock">Lockscreen</string>
     <string name="group_home">Home screen</string>
@@ -152,10 +152,8 @@
     <string name="lock_dim_default">Dim lock screen images by default</string>
     <string name="parallax">Parallax</string>
     <string name="parallax_intensity">Parallax intensity</string>
-    <string name="sync">Sync</string>
     <string name="angle_snap">Angle snap</string>
     <string name="grid">Grid</string>
-    <string name="adjust">Adjust</string>
     <string name="history">History</string>
     <string name="history_empty">No changes yet</string>
     <string name="apply">Apply</string>
@@ -176,4 +174,12 @@
     <string name="playback_widget_choose">Choose wallpaper</string>
     <string name="copy_setup">Copy setup</string>
     <string name="paste_setup">Paste setup</string>
+    <string name="unsaved_changes">Unsaved changes</string>
+    <string name="discard">Discard</string>
+    <string name="copy_setup_to">Copy setup to %1$s</string>
+    <string name="tool_placement">Placement</string>
+    <string name="tool_background">Background</string>
+    <string name="tool_scroll">Scroll</string>
+    <string name="tool_slide">Slide</string>
+    <string name="tool_effects">Effects</string>
 </resources>

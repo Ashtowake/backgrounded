@@ -41,7 +41,7 @@ internal fun SlideControls(
         mutableStateOf(mode.takeUnless { it == SlideMode.OFF } ?: SlideMode.LEFT_TO_RIGHT)
     }
     SideEffect { if (mode != SlideMode.OFF) lastEnabledMode = mode }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Switch(
             checked = mode != SlideMode.OFF,
             onCheckedChange = { enabled ->
@@ -67,7 +67,7 @@ internal fun SlideControls(
             )
         }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Switch(
             checked = framing.slideSecondsPerScreen != null,
             onCheckedChange = { enabled ->
