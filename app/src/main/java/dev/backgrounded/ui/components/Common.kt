@@ -56,17 +56,19 @@ fun BackgroundThumbnail(
     background: Background,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    contentScale: ContentScale = ContentScale.Fit,
+    size: Int = THUMBNAIL_SIZE,
 ) {
     val cache = LocalThumbnailCache.current
-    val bitmap by remember(background.id, background.storageRef, background.sha256) {
-        cache.observe(background, THUMBNAIL_SIZE)
+    val bitmap by remember(background.id, background.storageRef, background.sha256, size) {
+        cache.observe(background, size)
     }.collectAsStateWithLifecycle()
     val content: @Composable () -> Unit = {
         if (bitmap != null) {
             Image(
                 bitmap = requireNotNull(bitmap).asImageBitmap(),
                 contentDescription = background.displayName,
-                contentScale = ContentScale.Fit,
+                contentScale = contentScale,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
