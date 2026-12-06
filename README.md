@@ -24,7 +24,7 @@ License: GPL-3.0-or-later.
 - Hidden albums with biometric, device credential, or custom PIN authentication.
 - Optional source-file moves into private storage and encryption for hidden images.
 - Configurable widgets with separate settings and single- or double-tap actions.
-- Wallpaper controls widget with an album name, image/album navigation, random selection, and pause/play.
+- Size-responsive Wallpaper controls widget with an album name, image/album navigation, random selection, and pause/play.
 - Floating widget gallery picker for applying specific wallpaper pairs and browsing albums.
 - JSON configuration import and export.
 - Restore missing images from original files by content hash, keeping pair order and image compositions.

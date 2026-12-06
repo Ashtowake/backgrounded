@@ -1,4 +1,16 @@
-# Unreleased
+# v0.5.4
+
+- After a device restart, switch away from an active hidden album to a visible album; hidden albums stay
+  unused until selected again.
+- Size-responsive Wallpaper controls widget, from a single next-image button to two rows of controls.
+- Widget album switches skip hidden albums and lock hidden images when leaving a hidden album.
+- Reveal hidden albums in the widget gallery picker by long-pressing its title; the eye button is removed.
+- Open the editor directly on the canvas with Lock/Home and Front/Inner switches, a bottom tool bar,
+  an options menu, and an unsaved-changes prompt.
+- Redraw control, gallery, and toolbar icons as one set.
+- Group Settings into cards of full-width rows; replace chip rows with single-choice lists.
+- Restyle the landing page with a player-style active album card and image-led album cards;
+  replace the activation switch with an Active badge and a Set active button.
 
 - Replace the pair menu's Change now action with Copy setup and Paste setup; paste is disabled until a setup is copied.
 - Copy all four image compositions and lock dimming without changing the destination's images.

@@ -27,7 +27,7 @@ android {
         minSdk = 31
         targetSdk = 36
         versionCode = 5004
-        versionName = "0.5.4-dev"
+        versionName = "0.5.4"
         testInstrumentationRunner = "dev.backgrounded.HardeningInstrumentation"
     }
 
